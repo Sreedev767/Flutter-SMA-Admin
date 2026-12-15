@@ -9,6 +9,7 @@ import 'package:admin_app/core/network/sp_result_parser.dart';
 import 'package:admin_app/core/security/subscription/property_subscription_model.dart';
 import 'package:admin_app/core/security/subscription/property_subscription_provider.dart';
 import 'package:admin_app/core/security/subscription/subscription_quota_card.dart';
+import 'package:admin_app/features/account/domain/entities/account_info.dart';
 import 'package:admin_app/features/bookings/infrastructure/dtos/booking_dtos.dart';
 import 'package:admin_app/features/finance/infrastructure/dtos/finance_dtos.dart';
 import 'package:admin_app/features/rooms/application/rooms_notifier.dart';
@@ -647,6 +648,74 @@ void main() {
         final ensured = await notifier.ensureLookupsLoaded(propertyId: 7);
         expect(ensured.floors.length, 2);
         expect(ensured.floors.first.floorId, 11);
+      },
+    );
+
+    test(
+      'AccountInfo.fromJson safely coerces integer createdBy/updatedBy/mobile without TypeError',
+      () {
+        final info = AccountInfo.fromJson({
+          'userId': 67,
+          'username': 'owner1',
+          'role': 'Admin',
+          'fullName': 'Sreedev',
+          'email': 'sreedev767@gmail.com',
+          'mobile': 9876543210,
+          'propertyId': 19,
+          'isAdmin': 1,
+          'isStaff': 0,
+          'isSuperAdmin': 0,
+          'isActive': 1,
+          'createdBy': 1,
+          'updatedBy': 67,
+          'propertyName': 'Skyline Hostel',
+          'address': 'MG Road',
+          'city': 'Kochi',
+        });
+
+        expect(info.userId, 67);
+        expect(info.createdBy, '1');
+        expect(info.updatedBy, '67');
+        expect(info.mobile, '9876543210');
+        expect(info.isAdmin, isTrue);
+        expect(info.propertyName, 'Skyline Hostel');
+      },
+    );
+
+    test(
+      'validateFeatureLimit allows unconfigured plan caps (Feature not available in plan) while blocking exceeded limits and expired subscriptions',
+      () async {
+        String serverResult = 'ERROR|Feature not available in plan';
+        final dio = Dio();
+        dio.httpClientAdapter = _StubAdapter((_) async {
+          return _jsonResponse([
+            {'rowNo': 0, 'result': serverResult},
+          ]);
+        });
+
+        final repo = PropertySubscriptionRepository(dio);
+
+        final unconfigured = await repo.validateFeatureLimit(
+          propertyId: 19,
+          featureCode: 'MAX_BEDS',
+        );
+        expect(unconfigured.allowed, isTrue);
+
+        serverResult = 'ERROR|Limit exceeded for MAX_ROOMS';
+        final exceeded = await repo.validateFeatureLimit(
+          propertyId: 19,
+          featureCode: 'MAX_ROOMS',
+        );
+        expect(exceeded.allowed, isFalse);
+        expect(exceeded.message, 'Limit exceeded for MAX_ROOMS');
+
+        serverResult = 'ERROR|Subscription not active or expired';
+        final expired = await repo.validateFeatureLimit(
+          propertyId: 19,
+          featureCode: 'MAX_ROOMS',
+        );
+        expect(expired.allowed, isFalse);
+        expect(expired.message, 'Subscription not active or expired');
       },
     );
   });

@@ -39,7 +39,7 @@ class MiscExpenseDto {
       description: json['description'] as String? ?? json['Description'] as String?,
       receiptImage: json['receiptImage'] as String? ?? json['ReceiptImage'] as String?,
       staffId: json['staffId'] as int? ?? json['StaffId'] as int?,
-      createdBy: json['createdBy'] as String? ?? json['CreatedBy'] as String?,
+      createdBy: (json['createdBy'] ?? json['CreatedBy'])?.toString(),
       createdDate: json['createdDate'] as String? ?? json['CreatedDate'] as String?,
     );
   }

@@ -87,47 +87,83 @@ class AccountInfo extends Equatable {
   }
 
   factory AccountInfo.fromJson(Map<String, dynamic> json) {
-    bool parseBool(dynamic val) {
+    dynamic readKey(List<String> keys) {
+      for (final key in keys) {
+        if (json.containsKey(key)) return json[key];
+      }
+      final lowerMap = <String, dynamic>{
+        for (final entry in json.entries) entry.key.toLowerCase(): entry.value,
+      };
+      for (final key in keys) {
+        final lower = key.toLowerCase();
+        if (lowerMap.containsKey(lower)) return lowerMap[lower];
+      }
+      return null;
+    }
+
+    int parseInt(dynamic val, {int fallback = 0}) {
+      if (val == null) return fallback;
+      if (val is int) return val;
+      if (val is num) return val.toInt();
+      return int.tryParse(val.toString().trim()) ?? fallback;
+    }
+
+    String parseString(dynamic val, {String fallback = ''}) {
+      if (val == null) return fallback;
+      final str = val.toString();
+      return str.isEmpty ? fallback : str;
+    }
+
+    String? parseNullableString(dynamic val) {
+      if (val == null) return null;
+      final str = val.toString();
+      return str.isEmpty ? null : str;
+    }
+
+    bool parseBool(dynamic val, {bool fallback = false}) {
+      if (val == null) return fallback;
       if (val is bool) return val;
       if (val is num) return val != 0;
       if (val is String) {
-        final lower = val.toLowerCase();
+        final lower = val.trim().toLowerCase();
         return lower == 'true' || lower == '1';
       }
-      return false;
+      return fallback;
     }
 
     DateTime? parseDateTime(dynamic val) {
-      if (val == null || val.toString().isEmpty) return null;
+      if (val == null || val.toString().trim().isEmpty) return null;
       try {
-        return DateTime.parse(val.toString());
+        return DateTime.parse(val.toString().trim());
       } catch (_) {
         return null;
       }
     }
 
+    final rawSuperSuper = readKey(const ['isSuperSuperAdmin']);
+
     return AccountInfo(
-      userId: (json['userId'] as num?)?.toInt() ?? 0,
-      username: json['username'] as String? ?? '',
-      role: json['role'] as String? ?? 'Admin',
-      fullName: json['fullName'] as String? ?? '',
-      email: json['email'] as String? ?? '',
-      mobile: json['mobile'] as String?,
-      profileImage: json['profileImage'] as String?,
-      propertyId: (json['propertyId'] as num?)?.toInt() ?? 0,
-      isAdmin: parseBool(json['isAdmin']),
-      isStaff: parseBool(json['isStaff']),
-      isSuperAdmin: parseBool(json['isSuperAdmin']),
-      isSuperSuperAdmin: json['isSuperSuperAdmin'] != null ? parseBool(json['isSuperSuperAdmin']) : null,
-      isActive: parseBool(json['isActive'] ?? true),
-      lastLoggedIn: parseDateTime(json['lastLoggedIn']),
-      createdBy: json['createdBy'] as String?,
-      createdOn: parseDateTime(json['createdOn']),
-      updatedBy: json['updatedBy'] as String?,
-      updatedOn: parseDateTime(json['updatedOn']),
-      propertyName: json['propertyName'] as String? ?? '',
-      address: json['address'] as String? ?? '',
-      city: json['city'] as String? ?? '',
+      userId: parseInt(readKey(const ['userId', 'id'])),
+      username: parseString(readKey(const ['username', 'userName'])),
+      role: parseString(readKey(const ['role']), fallback: 'Admin'),
+      fullName: parseString(readKey(const ['fullName', 'name'])),
+      email: parseString(readKey(const ['email'])),
+      mobile: parseNullableString(readKey(const ['mobile', 'phone'])),
+      profileImage: parseNullableString(readKey(const ['profileImage'])),
+      propertyId: parseInt(readKey(const ['propertyId'])),
+      isAdmin: parseBool(readKey(const ['isAdmin'])),
+      isStaff: parseBool(readKey(const ['isStaff'])),
+      isSuperAdmin: parseBool(readKey(const ['isSuperAdmin'])),
+      isSuperSuperAdmin: rawSuperSuper != null ? parseBool(rawSuperSuper) : null,
+      isActive: parseBool(readKey(const ['isActive']), fallback: true),
+      lastLoggedIn: parseDateTime(readKey(const ['lastLoggedIn'])),
+      createdBy: parseNullableString(readKey(const ['createdBy'])),
+      createdOn: parseDateTime(readKey(const ['createdOn'])),
+      updatedBy: parseNullableString(readKey(const ['updatedBy'])),
+      updatedOn: parseDateTime(readKey(const ['updatedOn'])),
+      propertyName: parseString(readKey(const ['propertyName'])),
+      address: parseString(readKey(const ['address'])),
+      city: parseString(readKey(const ['city'])),
     );
   }
 

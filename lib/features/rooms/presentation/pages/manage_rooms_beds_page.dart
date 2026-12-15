@@ -143,7 +143,10 @@ class _ManageRoomsBedsPageState extends ConsumerState<ManageRoomsBedsPage> {
     final latestState = ref.read(roomsNotifierProvider);
     final activeProperty = ref.read(activePropertyProvider);
     final subType = ref.read(activePropertySubTypeProvider);
-    final userId = ref.read(authNotifierProvider).user.userId;
+    final authUserId = ref.read(authNotifierProvider).user.userId;
+    final userId = authUserId > 0
+        ? authUserId
+        : (ref.read(permissionsProvider).valueOrNull?.userId ?? 0);
 
     final existingFloorNames = freshLookups.floors
         .map((f) => f.floorName)
@@ -267,7 +270,10 @@ class _ManageRoomsBedsPageState extends ConsumerState<ManageRoomsBedsPage> {
       return;
     }
 
-    final userId = ref.read(authNotifierProvider).user.userId;
+    final authUserId = ref.read(authNotifierProvider).user.userId;
+    final userId = authUserId > 0
+        ? authUserId
+        : (ref.read(permissionsProvider).valueOrNull?.userId ?? 0);
     final propertyType = ref.read(activePropertyTypeProvider);
     final existingNumbers = latestState.rooms
         .map((r) => r.roomNumber.trim().toLowerCase())

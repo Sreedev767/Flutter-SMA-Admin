@@ -257,9 +257,12 @@ class PropertySubscriptionRepository implements IPropertySubscriptionRepository 
             (first['result'] ?? first['Result'])?.toString().trim() ?? '';
         if (rowNo == 0) {
           final lower = resultStr.toLowerCase();
-          // If the feature code isn't configured on this plan (e.g. MAX_BEDS
-          // on a room-capped plan), do not falsely block valid room/bed creation.
-          if (lower.contains('not configured')) {
+          // If the numeric cap feature code isn't configured on this plan
+          // (`App_CheckSubscriptionAccess` returns `Feature not available in plan`
+          // when e.g. `MAX_BEDS` or `MAX_ROOMS` has no row in SubscriptionPlanFeatures),
+          // do not falsely block valid room/bed creation.
+          if (lower.contains('not configured') ||
+              lower.contains('feature not available in plan')) {
             return const SubscriptionFeatureValidationResult(allowed: true);
           }
           return SubscriptionFeatureValidationResult(
