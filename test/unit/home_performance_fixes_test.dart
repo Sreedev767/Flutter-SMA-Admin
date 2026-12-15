@@ -15,6 +15,7 @@ import 'package:admin_app/core/application/app_initialization_service.dart';
 import 'package:admin_app/core/connectivity/connectivity_notifier.dart';
 import 'package:admin_app/core/connectivity/connectivity_status.dart';
 import 'package:admin_app/core/connectivity/i_connectivity_service.dart';
+import 'package:admin_app/core/security/inactivity_service.dart';
 import 'package:admin_app/core/security/permissions/permissions_provider.dart';
 import 'package:admin_app/core/security/permissions/user_permissions_model.dart';
 import 'package:admin_app/core/storage/encrypted_workspace_cache.dart';
@@ -607,6 +608,49 @@ void main() {
 
         await DashboardSnapshotCache.clearAll();
         expect(await cache.readSnapshot(userId: 10, propertyId: 7), isNull);
+      },
+    );
+  });
+
+  group('P1-3 — Throttled Zero-Churn InactivityService', () {
+    test(
+      'throttles userActivityDetected to >=1s and allocates ZERO extra Timers across 200 rapid pointer events',
+      () {
+        var now = DateTime(2026, 12, 15, 10, 0, 0);
+        var timedOut = false;
+        final service = InactivityService(
+          timeout: const Duration(minutes: 30),
+          activityThrottle: const Duration(seconds: 1),
+          onInactivityTimeout: () => timedOut = true,
+          clock: () => now,
+        );
+        addTearDown(service.dispose);
+
+        expect(service.timerAllocationCount, 1);
+        final t0 = service.lastActivityTime!;
+
+        // 120 rapid pointer moves within 500ms -> throttled, 0 timestamp writes, 0 timer allocs
+        for (int i = 1; i <= 120; i++) {
+          now = now.add(const Duration(milliseconds: 4));
+          service.userActivityDetected();
+        }
+        expect(service.lastActivityTime, t0);
+        expect(service.timerAllocationCount, 1);
+
+        // Advance past 1s throttle -> updates timestamp, STILL 0 extra timers allocated!
+        now = now.add(const Duration(seconds: 2));
+        for (int i = 0; i < 80; i++) {
+          service.userActivityDetected();
+        }
+        expect(service.lastActivityTime, now);
+        expect(service.timerAllocationCount, 1);
+        expect(timedOut, isFalse);
+
+        // Phase 0.5 SEC-11 preserved: pause + resume after 31 minutes locks immediately
+        service.recordPaused();
+        now = now.add(const Duration(minutes: 31));
+        expect(service.checkInactivityOnResume(), isTrue);
+        expect(timedOut, isTrue);
       },
     );
   });
