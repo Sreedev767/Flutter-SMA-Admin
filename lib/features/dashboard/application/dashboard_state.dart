@@ -12,6 +12,9 @@ import '../infrastructure/dtos/dashboard_dtos.dart';
 class DashboardState extends Equatable {
   final bool isLoading;
   final bool isRefreshing;
+  final bool isRevalidating;
+  final bool isShowingCachedData;
+  final bool isServerWakingUp;
   final int? activePropertyId;
   final DateTime? lastUpdatedAt;
   final String? errorMessage;
@@ -42,6 +45,9 @@ class DashboardState extends Equatable {
   DashboardState({
     this.isLoading = false,
     this.isRefreshing = false,
+    this.isRevalidating = false,
+    this.isShowingCachedData = false,
+    this.isServerWakingUp = false,
     this.activePropertyId,
     this.lastUpdatedAt,
     this.errorMessage,
@@ -85,14 +91,17 @@ class DashboardState extends Equatable {
   }
 
   bool get hasAnyLoadedData =>
-      liveData.overview.isLoaded ||
-      liveData.operations.isLoaded ||
-      liveData.alerts.isLoaded ||
-      liveData.revenueTrends.isLoaded;
+      liveData.overview.hasData ||
+      liveData.operations.hasData ||
+      liveData.alerts.hasData ||
+      liveData.revenueTrends.hasData;
 
   DashboardState copyWith({
     bool? isLoading,
     bool? isRefreshing,
+    bool? isRevalidating,
+    bool? isShowingCachedData,
+    bool? isServerWakingUp,
     int? activePropertyId,
     bool clearActivePropertyId = false,
     DateTime? lastUpdatedAt,
@@ -119,6 +128,9 @@ class DashboardState extends Equatable {
     return DashboardState(
       isLoading: isLoading ?? this.isLoading,
       isRefreshing: isRefreshing ?? this.isRefreshing,
+      isRevalidating: isRevalidating ?? this.isRevalidating,
+      isShowingCachedData: isShowingCachedData ?? this.isShowingCachedData,
+      isServerWakingUp: isServerWakingUp ?? this.isServerWakingUp,
       activePropertyId: clearActivePropertyId
           ? null
           : (activePropertyId ?? this.activePropertyId),
@@ -150,6 +162,9 @@ class DashboardState extends Equatable {
   List<Object?> get props => [
     isLoading,
     isRefreshing,
+    isRevalidating,
+    isShowingCachedData,
+    isServerWakingUp,
     activePropertyId,
     lastUpdatedAt,
     errorMessage,

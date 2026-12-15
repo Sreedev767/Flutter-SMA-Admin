@@ -32,10 +32,27 @@ class AppInitializationService {
   });
 
   Future<AppInitializationResult> initializeApp() async {
-    final refreshToken = await secureStorage.getRefreshToken();
-    final accessToken = await secureStorage.getAccessToken();
-    final isOnline = await connectivityService.hasInternetConnection();
-    final isBiometricEnabled = await authRepository.isBiometricEnabled();
+    // P0-2: Run all independent local storage & connectivity probes in parallel
+    // instead of serial awaits while preserving exact Phase 0.5 security order.
+    final refreshTokenFuture = secureStorage.getRefreshToken();
+    final accessTokenFuture = secureStorage.getAccessToken();
+    final isOnlineFuture = connectivityService.hasInternetConnection();
+    final biometricFuture = authRepository.isBiometricEnabled();
+    final cachedDataFuture = workspaceCache.getWorkspaceData();
+
+    final results = await Future.wait<Object?>([
+      refreshTokenFuture,
+      accessTokenFuture,
+      isOnlineFuture,
+      biometricFuture,
+      cachedDataFuture,
+    ]);
+
+    final refreshToken = results[0] as String?;
+    final accessToken = results[1] as String?;
+    final isOnline = results[2] as bool;
+    final isBiometricEnabled = results[3] as bool;
+    final cachedData = results[4] as Map<String, dynamic>?;
 
     final hasSessionToken =
         (refreshToken != null && refreshToken.isNotEmpty) ||
@@ -48,7 +65,6 @@ class AppInitializationService {
       );
     }
 
-    final cachedData = await workspaceCache.getWorkspaceData();
     UserModel cachedUser = const UserModel.empty();
     if (cachedData != null && cachedData['user'] is Map) {
       cachedUser = UserModel.fromJson(

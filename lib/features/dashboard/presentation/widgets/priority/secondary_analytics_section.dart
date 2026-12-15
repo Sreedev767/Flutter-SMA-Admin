@@ -21,6 +21,9 @@ class SecondaryAnalyticsSection extends StatelessWidget {
   final DashboardSectionResult<OccupancyAnalyticsDto> occupancyResult;
   final DashboardSectionResult<GuestAnalyticsDto> guestResult;
   final VoidCallback? onUpgradeTap;
+  final VoidCallback? onRetryRevenue;
+  final VoidCallback? onRetryOccupancy;
+  final VoidCallback? onRetryGuest;
 
   const SecondaryAnalyticsSection({
     super.key,
@@ -28,6 +31,9 @@ class SecondaryAnalyticsSection extends StatelessWidget {
     required this.occupancyResult,
     required this.guestResult,
     this.onUpgradeTap,
+    this.onRetryRevenue,
+    this.onRetryOccupancy,
+    this.onRetryGuest,
   });
 
   @override
@@ -73,7 +79,7 @@ class SecondaryAnalyticsSection extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        // 1. Revenue Trends Interactive Area/Line Chart
+        // 1. Revenue Trends Interactive Area/Line Chart (progressive per-section state)
         if (revenueTrendsResult.isRestricted)
           IosPremiumLockBanner(
             title: 'Revenue Trends Restricted',
@@ -85,6 +91,17 @@ class SecondaryAnalyticsSection extends StatelessWidget {
             requiredFeature: revenueTrendsResult.requiredFeature,
             onUpgrade: onUpgradeTap,
           )
+        else if (revenueTrendsResult.isLoading && !revenueTrendsResult.hasData)
+          const SkeletonLoader.card(lines: 4)
+        else if (revenueTrendsResult.hasError && !revenueTrendsResult.hasData)
+          ErrorState(
+            title: 'Revenue Trends Unavailable',
+            message:
+                revenueTrendsResult.errorMessage ??
+                'Could not load revenue trends right now.',
+            retryLabel: 'Retry Chart',
+            onRetry: onRetryRevenue,
+          )
         else
           _RevenueTrendsChartCard(
             points: revenueTrendsResult.data ?? const [],
@@ -93,14 +110,37 @@ class SecondaryAnalyticsSection extends StatelessWidget {
 
         const SizedBox(height: 14),
 
-        // 2. Occupancy Breakdown Card
-        if (occupancyResult.isLoaded && occupancyResult.data != null) ...[
+        // 2. Occupancy Breakdown Card (progressive)
+        if (occupancyResult.isLoading && !occupancyResult.hasData) ...[
+          const SkeletonLoader.card(lines: 3),
+          const SizedBox(height: 14),
+        ] else if (occupancyResult.hasError && !occupancyResult.hasData) ...[
+          ErrorState(
+            title: 'Occupancy Analytics Unavailable',
+            message:
+                occupancyResult.errorMessage ??
+                'Could not load occupancy breakdown.',
+            retryLabel: 'Retry',
+            onRetry: onRetryOccupancy,
+          ),
+          const SizedBox(height: 14),
+        ] else if (occupancyResult.hasData) ...[
           _OccupancyBreakdownCard(analytics: occupancyResult.data!),
           const SizedBox(height: 14),
         ],
 
-        // 3. Guest Analytics Card
-        if (guestResult.isLoaded && guestResult.data != null)
+        // 3. Guest Analytics Card (progressive)
+        if (guestResult.isLoading && !guestResult.hasData)
+          const SkeletonLoader.card(lines: 2)
+        else if (guestResult.hasError && !guestResult.hasData)
+          ErrorState(
+            title: 'Guest Insights Unavailable',
+            message:
+                guestResult.errorMessage ?? 'Could not load guest insights.',
+            retryLabel: 'Retry',
+            onRetry: onRetryGuest,
+          )
+        else if (guestResult.hasData)
           _GuestAnalyticsCard(analytics: guestResult.data!),
       ],
     );
@@ -385,14 +425,19 @@ class _OccupancyBreakdownCard extends StatelessWidget {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Text(
-                'Occupancy Breakdown',
-                style: t.titleSmall.copyWith(
-                  fontSize: 15.5,
-                  fontWeight: FontWeight.w700,
-                  color: c.textPrimary,
+              Expanded(
+                child: Text(
+                  'Occupancy Breakdown',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: t.titleSmall.copyWith(
+                    fontSize: 15.5,
+                    fontWeight: FontWeight.w700,
+                    color: c.textPrimary,
+                  ),
                 ),
               ),
+              const SizedBox(width: DesignSpacing.s8),
               Text(
                 '${analytics.overallOccupancyRate.toStringAsFixed(1)}%',
                 style: t.moneyBody.copyWith(

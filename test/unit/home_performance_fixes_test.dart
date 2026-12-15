@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -5,16 +6,31 @@ import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:fpdart/fpdart.dart';
+import 'package:go_router/go_router.dart';
+import 'package:mocktail/mocktail.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:admin_app/core/application/app_initialization_service.dart';
 import 'package:admin_app/core/connectivity/connectivity_notifier.dart';
 import 'package:admin_app/core/connectivity/connectivity_status.dart';
 import 'package:admin_app/core/connectivity/i_connectivity_service.dart';
 import 'package:admin_app/core/security/permissions/permissions_provider.dart';
+import 'package:admin_app/core/security/permissions/user_permissions_model.dart';
+import 'package:admin_app/core/storage/encrypted_workspace_cache.dart';
+import 'package:admin_app/core/storage/secure_credential_storage.dart';
+import 'package:admin_app/core/sync/synchronization_pipeline.dart';
 import 'package:admin_app/core/theme/app_theme.dart';
 import 'package:admin_app/features/authentication/application/auth_notifier.dart';
 import 'package:admin_app/features/authentication/application/auth_state.dart';
+import 'package:admin_app/features/authentication/domain/entities/auth_token.dart';
 import 'package:admin_app/features/authentication/domain/entities/user_model.dart';
+import 'package:admin_app/features/authentication/domain/repositories/i_auth_repository.dart';
+import 'package:admin_app/features/authentication/presentation/pages/splash_page.dart';
+import 'package:admin_app/features/dashboard/application/dashboard_notifier.dart';
+import 'package:admin_app/features/dashboard/domain/entities/dashboard_section_result.dart';
+import 'package:admin_app/features/dashboard/domain/repositories/i_dashboard_repository.dart';
+import 'package:admin_app/features/dashboard/infrastructure/cache/dashboard_snapshot_cache.dart';
 import 'package:admin_app/features/dashboard/infrastructure/dtos/dashboard_dtos.dart';
 import 'package:admin_app/features/dashboard/presentation/pages/dashboard_page.dart';
 import 'package:admin_app/features/rooms/application/rooms_notifier.dart';
@@ -146,6 +162,16 @@ class _RecordingHttpAdapter implements HttpClientAdapter {
   void close({bool force = false}) {}
 }
 
+class _MockDashboardRepository extends Mock implements IDashboardRepository {}
+
+class _MockSecureStorage extends Mock implements ISecureCredentialStorage {}
+
+class _MockWorkspaceCache extends Mock implements IEncryptedWorkspaceCache {}
+
+class _MockConnectivity extends Mock implements IConnectivityService {}
+
+class _MockAuthRepo extends Mock implements IAuthRepository {}
+
 const _ownerUser = UserModel(
   userId: 10,
   fullName: 'Arjun Menon',
@@ -270,6 +296,317 @@ void main() {
           adapter.calls.where((c) => c.contains('/api/Dashboard/')),
           hasLength(6),
         );
+      },
+    );
+  });
+
+  group('P0-2 — Startup Waterfall, Progressive Home, SWR Cache & Cold-Start', () {
+    testWidgets(
+      'SplashPage navigates within <=400ms (no 2,000ms artificial delay) once auth is resolved',
+      (tester) async {
+        final router = GoRouter(
+          initialLocation: '/splash',
+          routes: [
+            GoRoute(
+              path: '/splash',
+              builder: (_, _) => const SplashPage(),
+            ),
+            GoRoute(
+              path: '/dashboard',
+              builder: (_, _) => const Scaffold(body: Text('HOME_REACHED')),
+            ),
+          ],
+        );
+
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              connectivityServiceProvider.overrideWithValue(
+                _OnlineConnectivityService(),
+              ),
+              authNotifierProvider.overrideWith(
+                (_) => _StubAuthNotifier(
+                  AuthState.authenticated(user: _ownerUser, accessToken: 'tok'),
+                ),
+              ),
+            ],
+            child: MaterialApp.router(routerConfig: router),
+          ),
+        );
+
+        // 350ms (< 400ms) is enough to complete reveal & navigate to /dashboard.
+        await tester.pump(const Duration(milliseconds: 350));
+        await tester.pumpAndSettle();
+        expect(find.text('HOME_REACHED'), findsOneWidget);
+      },
+    );
+
+    test(
+      'AppInitializationService runs independent storage/connectivity probes in parallel',
+      () async {
+        final storage = _MockSecureStorage();
+        final cache = _MockWorkspaceCache();
+        final conn = _MockConnectivity();
+        final authRepo = _MockAuthRepo();
+
+        int inFlight = 0;
+        int maxConcurrent = 0;
+        Future<T> tracked<T>(T value) async {
+          inFlight++;
+          if (inFlight > maxConcurrent) maxConcurrent = inFlight;
+          await Future<void>.delayed(const Duration(milliseconds: 25));
+          inFlight--;
+          return value;
+        }
+
+        when(() => storage.getRefreshToken())
+            .thenAnswer((_) => tracked<String?>('rt'));
+        when(() => storage.getAccessToken())
+            .thenAnswer((_) => tracked<String?>('at'));
+        when(() => conn.hasInternetConnection())
+            .thenAnswer((_) => tracked<bool>(true));
+        when(() => authRepo.isBiometricEnabled())
+            .thenAnswer((_) => tracked<bool>(false));
+        when(() => cache.getWorkspaceData())
+            .thenAnswer((_) => tracked<Map<String, dynamic>?>(null));
+        when(() => authRepo.refreshToken()).thenAnswer(
+          (_) async => right(
+            const AuthToken(accessToken: 'new_at', refreshToken: 'new_rt'),
+          ),
+        );
+
+        final service = AppInitializationService(
+          secureStorage: storage,
+          workspaceCache: cache,
+          connectivityService: conn,
+          authRepository: authRepo,
+          syncPipeline: SynchronizationPipeline(),
+        );
+
+        final res = await service.initializeApp();
+        expect(res.initialAuthState.status, AuthStatus.authenticated);
+        // All 5 independent probes ran concurrently rather than serially.
+        expect(maxConcurrent, greaterThanOrEqualTo(4));
+      },
+    );
+
+    testWidgets(
+      'Progressive Dashboard renders KPIs immediately while slow analytics are still loading, supports per-section retry, and surfaces 5s Server is waking up state',
+      (tester) async {
+        tester.view.physicalSize = const Size(430, 1800);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+        });
+        final mockRepo = _MockDashboardRepository();
+        final overviewCompleter =
+            Completer<DashboardSectionResult<DashboardOverviewDto>>();
+        final trendsCompleter =
+            Completer<DashboardSectionResult<List<RevenueTrendPointDto>>>();
+        final occCompleter =
+            Completer<DashboardSectionResult<OccupancyAnalyticsDto>>();
+        final guestCompleter =
+            Completer<DashboardSectionResult<GuestAnalyticsDto>>();
+        final opsCompleter =
+            Completer<DashboardSectionResult<DashboardOperationsDto>>();
+        final alertsCompleter =
+            Completer<DashboardSectionResult<List<DashboardAlertItemDto>>>();
+
+        when(() => mockRepo.getOverview(propertyId: 7))
+            .thenAnswer((_) => overviewCompleter.future);
+        when(() => mockRepo.getRevenueTrends(propertyId: 7))
+            .thenAnswer((_) => trendsCompleter.future);
+        when(() => mockRepo.getOccupancyAnalytics(propertyId: 7))
+            .thenAnswer((_) => occCompleter.future);
+        when(() => mockRepo.getGuestAnalytics(propertyId: 7))
+            .thenAnswer((_) => guestCompleter.future);
+        when(() => mockRepo.getOperations(propertyId: 7))
+            .thenAnswer((_) => opsCompleter.future);
+        when(() => mockRepo.getAlerts(propertyId: 7))
+            .thenAnswer((_) => alertsCompleter.future);
+
+        final notifier = DashboardNotifier(
+          repository: mockRepo,
+          snapshotCache: DashboardSnapshotCache(),
+          serverWakeupThreshold: const Duration(milliseconds: 120),
+        );
+
+        const perms = UserPermissionsSummary(
+          userId: 10,
+          role: 'Admin',
+          isOwner: true,
+          accessibleProperties: [
+            AccessiblePropertyItem(
+              propertyId: 7,
+              propertyName: 'Greenview Boys Hostel',
+              propertyType: 'Hostel',
+              isDefault: true,
+            ),
+          ],
+          menuPermissions: [
+            MenuPermissionItem(menuKey: 'booking', canView: true),
+            MenuPermissionItem(menuKey: 'assets.rooms', canView: true),
+            MenuPermissionItem(menuKey: 'assets.payments', canView: true),
+            MenuPermissionItem(menuKey: 'assets.occupants', canView: true),
+          ],
+        );
+
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              connectivityServiceProvider.overrideWithValue(
+                _OnlineConnectivityService(),
+              ),
+              activePropertyIdProvider.overrideWith(
+                (_) => _FixedActivePropertyIdNotifier(7),
+              ),
+              authNotifierProvider.overrideWith(
+                (_) => _StubAuthNotifier(
+                  AuthState.authenticated(user: _ownerUser, accessToken: 'tok'),
+                ),
+              ),
+              permissionsProvider.overrideWith((_) async => perms),
+              dashboardNotifierProvider.overrideWith((_) => notifier),
+            ],
+            child: MaterialApp(
+              theme: AppTheme.lightTheme(),
+              home: const DashboardPage(),
+            ),
+          ),
+        );
+
+        // Kick off slow load: no endpoints reply yet -> after threshold, waking banner appears!
+        final loadFuture = notifier.loadDashboard(
+          propertyId: 7,
+          permissions: perms,
+          propertyName: 'Greenview Boys Hostel',
+        );
+        await tester.pump(const Duration(milliseconds: 160));
+        expect(
+          find.byKey(const Key('dashboard_server_waking_banner')),
+          findsOneWidget,
+        );
+        expect(find.text('Server is waking up…'), findsOneWidget);
+
+        // Overview arrives FIRST while analytics/ops/alerts are still pending!
+        overviewCompleter.complete(
+          const DashboardSectionResult.loaded(
+            DashboardOverviewDto(
+              totalBeds: 48,
+              occupiedBeds: 42,
+              totalRooms: 16,
+              totalFloors: 3,
+              monthlyRevenue: 342000,
+              totalExpenses: 64000,
+            ),
+          ),
+        );
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 400));
+
+        // Hero KPIs painted immediately and waking-up banner dismissed, even though analytics haven't resolved!
+        expect(find.text('₹3.4L'), findsOneWidget);
+        expect(
+          find.byKey(const Key('dashboard_server_waking_banner')),
+          findsNothing,
+        );
+        expect(
+          find.byKey(const Key('dashboard_updating_pill')),
+          findsOneWidget,
+        );
+
+        // Fail revenue trends while others succeed -> per-section error + Retry Chart
+        trendsCompleter.complete(
+          const DashboardSectionResult.error('Analytics timeout'),
+        );
+        opsCompleter.complete(
+          const DashboardSectionResult.loaded(DashboardOperationsDto()),
+        );
+        alertsCompleter.complete(const DashboardSectionResult.loaded([]));
+        occCompleter.complete(
+          const DashboardSectionResult.loaded(
+            OccupancyAnalyticsDto(overallOccupancyRate: 87.5),
+          ),
+        );
+        guestCompleter.complete(
+          const DashboardSectionResult.loaded(
+            GuestAnalyticsDto(totalGuests: 42),
+          ),
+        );
+        await loadFuture;
+        await tester.pumpAndSettle();
+
+        expect(find.text('₹3.4L'), findsOneWidget);
+        expect(find.text('Revenue Trends Unavailable'), findsOneWidget);
+        expect(find.text('Retry Chart'), findsOneWidget);
+
+        // Retry ONLY revenueTrends -> recovers cleanly without clearing KPIs
+        when(() => mockRepo.getRevenueTrends(propertyId: 7)).thenAnswer(
+          (_) async => const DashboardSectionResult.loaded([
+            RevenueTrendPointDto(label: 'Nov', revenue: 310000),
+            RevenueTrendPointDto(label: 'Dec', revenue: 342000),
+          ]),
+        );
+        await notifier.retrySection(DashboardSectionKey.revenueTrends);
+        await tester.pumpAndSettle();
+        expect(find.text('Revenue Trends'), findsOneWidget);
+        expect(find.text('Revenue Trends Unavailable'), findsNothing);
+      },
+    );
+
+    test(
+      'DashboardSnapshotCache stores ONLY non-PII aggregates (no guest names, alerts, or tokens) and clears cleanly',
+      () async {
+        final cache = DashboardSnapshotCache();
+        const data = DashboardLiveData(
+          overview: DashboardSectionResult.loaded(
+            DashboardOverviewDto(
+              totalBeds: 40,
+              occupiedBeds: 35,
+              totalRooms: 12,
+              totalFloors: 2,
+              monthlyRevenue: 210000,
+            ),
+          ),
+          operations: DashboardSectionResult.loaded(
+            DashboardOperationsDto(
+              upcomingBookings: [
+                DashboardBookingPreviewDto(
+                  bookingId: 99,
+                  guestName: 'SENSITIVE_GUEST_NAME',
+                ),
+              ],
+            ),
+          ),
+          alerts: DashboardSectionResult.loaded([
+            DashboardAlertItemDto(
+              id: 'a1',
+              title: 'SENSITIVE_ALERT_TITLE',
+              message: '9876543210 owes rent',
+            ),
+          ]),
+        );
+
+        await cache.writeSnapshot(userId: 10, propertyId: 7, liveData: data);
+
+        final prefs = await SharedPreferences.getInstance();
+        final rawValues = prefs
+            .getKeys()
+            .map((k) => prefs.get(k)?.toString() ?? '')
+            .join(' ');
+        expect(rawValues, isNot(contains('SENSITIVE_GUEST_NAME')));
+        expect(rawValues, isNot(contains('SENSITIVE_ALERT_TITLE')));
+        expect(rawValues, isNot(contains('9876543210')));
+
+        final restored = await cache.readSnapshot(userId: 10, propertyId: 7);
+        expect(restored?.overview.data?.monthlyRevenue, 210000);
+        expect(restored?.overview.data?.totalFloors, 2);
+        expect(restored?.operations.data, isNull);
+        expect(restored?.alerts.data, isNull);
+
+        await DashboardSnapshotCache.clearAll();
+        expect(await cache.readSnapshot(userId: 10, propertyId: 7), isNull);
       },
     );
   });

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -7,7 +9,22 @@ import '../../application/auth_notifier.dart';
 import '../../application/auth_state.dart';
 
 class SplashPage extends ConsumerStatefulWidget {
-  const SplashPage({super.key});
+  /// Short minimum reveal so the emblem does not flash for 1 frame (`P0-2`:
+  /// replaces the legacy 2,000ms artificial startup delay).
+  static const Duration kMinRevealDuration = Duration(milliseconds: 300);
+
+  /// Threshold after which Splash displays a helpful cold-start wake-up hint
+  /// if auth token refresh is waiting on a sleeping Render server.
+  static const Duration kServerWakeupDelay = Duration(seconds: 5);
+
+  final Duration minRevealDuration;
+  final Duration serverWakeupDelay;
+
+  const SplashPage({
+    super.key,
+    this.minRevealDuration = kMinRevealDuration,
+    this.serverWakeupDelay = kServerWakeupDelay,
+  });
 
   @override
   ConsumerState<SplashPage> createState() => _SplashPageState();
@@ -19,7 +36,10 @@ class _SplashPageState extends ConsumerState<SplashPage>
   late Animation<double> _scaleAnimation;
   late Animation<double> _fadeAnimation;
   late Animation<Color?> _emblemColorAnimation;
-  bool _animationCompleted = false;
+  Timer? _minRevealTimer;
+  Timer? _wakeupTimer;
+  bool _minRevealCompleted = false;
+  bool _showServerWakingHint = false;
   bool _hasNavigated = false;
 
   @override
@@ -28,17 +48,17 @@ class _SplashPageState extends ConsumerState<SplashPage>
 
     _controller = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 1400),
+      duration: const Duration(milliseconds: 320),
     );
 
-    _scaleAnimation = Tween<double>(begin: 0.88, end: 1.0).animate(
+    _scaleAnimation = Tween<double>(begin: 0.92, end: 1.0).animate(
       CurvedAnimation(parent: _controller, curve: Curves.easeOutCubic),
     );
 
     _fadeAnimation = Tween<double>(begin: 0.0, end: 1.0).animate(
       CurvedAnimation(
         parent: _controller,
-        curve: const Interval(0.15, 0.75, curve: Curves.easeOut),
+        curve: const Interval(0.0, 0.85, curve: Curves.easeOut),
       ),
     );
 
@@ -49,23 +69,27 @@ class _SplashPageState extends ConsumerState<SplashPage>
     ).animate(
       CurvedAnimation(
         parent: _controller,
-        curve: const Interval(0.25, 0.9, curve: Curves.easeInOut),
+        curve: const Interval(0.15, 0.95, curve: Curves.easeInOut),
       ),
     );
 
     _controller.forward();
 
-    // Ensure splash animation stays visible for at least 2 seconds before navigating
-    Future.delayed(const Duration(milliseconds: 2000), () {
-      if (mounted) {
-        _animationCompleted = true;
-        _checkAndNavigate();
-      }
+    // P0-2: Navigate as soon as auth resolves (after <= 300ms emblem reveal).
+    _minRevealTimer = Timer(widget.minRevealDuration, () {
+      if (!mounted) return;
+      _minRevealCompleted = true;
+      _checkAndNavigate();
+    });
+
+    _wakeupTimer = Timer(widget.serverWakeupDelay, () {
+      if (!mounted || _hasNavigated) return;
+      setState(() => _showServerWakingHint = true);
     });
   }
 
   void _checkAndNavigate() {
-    if (_hasNavigated || !_animationCompleted || !mounted) return;
+    if (_hasNavigated || !_minRevealCompleted || !mounted) return;
 
     final authState = ref.read(authNotifierProvider);
 
@@ -77,16 +101,26 @@ class _SplashPageState extends ConsumerState<SplashPage>
     }
 
     _hasNavigated = true;
+    _wakeupTimer?.cancel();
+
+    final router = GoRouter.maybeOf(context);
+    if (router == null) return;
 
     if (authState.status == AuthStatus.authenticated) {
-      context.go('/dashboard');
+      router.go('/dashboard');
+    } else if (authState.status == AuthStatus.awaitingBiometric) {
+      router.go('/login');
+    } else if (authState.status == AuthStatus.sessionLocked) {
+      router.go('/lock');
     } else {
-      context.go('/login');
+      router.go('/login');
     }
   }
 
   @override
   void dispose() {
+    _minRevealTimer?.cancel();
+    _wakeupTimer?.cancel();
     _controller.dispose();
     super.dispose();
   }
@@ -151,6 +185,19 @@ class _SplashPageState extends ConsumerState<SplashPage>
                               color: subtitleColor,
                             ),
                           ),
+                          if (_showServerWakingHint) ...[
+                            const SizedBox(height: 20),
+                            Text(
+                              'Server is waking up…',
+                              key: const Key('splash_server_waking_text'),
+                              textAlign: TextAlign.center,
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w600,
+                                color: subtitleColor,
+                              ),
+                            ),
+                          ],
                         ],
                       ),
                     ),

@@ -14,6 +14,7 @@ import '../../../core/network/sp_result_parser.dart';
 import '../../../core/security/inactivity_service.dart';
 import '../../../core/security/jwt_decoder_util.dart';
 import '../../../core/security/kyc_temp_cleaner.dart';
+import '../../dashboard/infrastructure/cache/dashboard_snapshot_cache.dart';
 import '../../../core/security/permissions/permissions_provider.dart';
 import '../../../core/storage/encrypted_workspace_cache.dart';
 import '../../../core/storage/secure_credential_storage.dart';
@@ -376,6 +377,7 @@ class AuthNotifier extends StateNotifier<AuthState>
     await _workspaceCache.clearCache();
     await _offlineQueue.clearQueue();
     await KycTempCleaner.purgeTempDocumentCache();
+    await DashboardSnapshotCache.clearAll();
     state = AuthState.unauthenticated();
   }
 
@@ -414,6 +416,7 @@ class AuthNotifier extends StateNotifier<AuthState>
       await _offlineQueue.clearQueue();
     } catch (_) {}
     await KycTempCleaner.purgeTempDocumentCache();
+    await DashboardSnapshotCache.clearAll();
   }
 
   void handleMaintenanceMode() {

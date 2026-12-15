@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/cupertino.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -17,6 +19,7 @@ import '../domain/entities/dashboard_section_result.dart';
 import '../domain/entities/quick_action.dart';
 import '../domain/policies/attendance_policy.dart';
 import '../domain/repositories/i_dashboard_repository.dart';
+import '../infrastructure/cache/dashboard_snapshot_cache.dart';
 import '../infrastructure/datasources/dashboard_remote_data_source.dart';
 import '../infrastructure/dtos/dashboard_dtos.dart';
 import '../infrastructure/repositories/dashboard_repository_impl.dart';
@@ -41,6 +44,8 @@ final dashboardRepositoryProvider = Provider<IDashboardRepository>((ref) {
 /// Zero hardcoded mock data.
 class DashboardNotifier extends StateNotifier<DashboardState> {
   final IDashboardRepository? repository;
+  final DashboardSnapshotCache? snapshotCache;
+  final Duration serverWakeupThreshold;
   final ApplicationConfigurationFactory _configFactory;
   final GreetingService greetingService;
   final AttendancePolicy attendancePolicy;
@@ -49,9 +54,13 @@ class DashboardNotifier extends StateNotifier<DashboardState> {
   String? _inFlightPermSig;
   String? _lastLoadedPermSig;
   String? _lastPermissionsSignature;
+  UserPermissionsSummary? _lastLoadedPermissions;
+  Timer? _serverWakeupTimer;
 
   DashboardNotifier({
     this.repository,
+    this.snapshotCache,
+    this.serverWakeupThreshold = const Duration(seconds: 5),
     ApplicationConfigurationFactory? configFactory,
     this.greetingService = const GreetingService(),
     this.attendancePolicy = const AttendancePolicy(),
@@ -61,6 +70,12 @@ class DashboardNotifier extends StateNotifier<DashboardState> {
              visibilityResolver: VisibilityResolver(),
            ),
        super(DashboardState());
+
+  @override
+  void dispose() {
+    _serverWakeupTimer?.cancel();
+    super.dispose();
+  }
 
   bool shouldLoadForProperty(
     int propertyId, {
@@ -265,9 +280,13 @@ class DashboardNotifier extends StateNotifier<DashboardState> {
     );
   }
 
-  /// Fetches all permitted live `.NET` dashboard endpoints in parallel via
-  /// `Future.wait` for [propertyId]. Partial `403 Forbidden` responses mark
-  /// only the restricted section without failing permitted operational sections.
+  /// Fetches all permitted live `.NET` dashboard endpoints concurrently and
+  /// streams EACH section into [state] as soon as its own response resolves
+  /// (`P0-2`), so a slow analytics query never blocks KPIs or Quick Actions.
+  ///
+  /// Also supports non-PII stale-while-revalidate caching via [snapshotCache]
+  /// and surfaces a `"Server is waking up…"` state after [serverWakeupThreshold]
+  /// (default 5s) when a Render cold start delays initial responses.
   Future<void> loadDashboard({
     required int propertyId,
     UserPermissionsSummary? permissions,
@@ -275,9 +294,12 @@ class DashboardNotifier extends StateNotifier<DashboardState> {
     bool isRefresh = false,
   }) async {
     if (propertyId <= 0) {
+      _serverWakeupTimer?.cancel();
       state = state.copyWith(
         isLoading: false,
         isRefreshing: false,
+        isRevalidating: false,
+        isServerWakingUp: false,
         clearActivePropertyId: true,
         errorMessage: 'Select an accessible property to load live dashboard.',
       );
@@ -299,105 +321,316 @@ class DashboardNotifier extends StateNotifier<DashboardState> {
     final int requestId = ++_loadSequence;
     _inFlightPropertyId = propertyId;
     _inFlightPermSig = permSig;
+    _lastLoadedPermissions = permissions;
     final bool propertyChanged = state.activePropertyId != propertyId;
 
-    state = state.copyWith(
-      isLoading: !isRefresh && (propertyChanged || !state.hasAnyLoadedData),
-      isRefreshing: isRefresh,
-      activePropertyId: propertyId,
-      propertyName: propertyName ?? state.propertyName,
-      clearError: true,
-      liveData: propertyChanged ? const DashboardLiveData() : state.liveData,
-    );
+    // P0-2: Non-PII stale-while-revalidate cache lookup (aggregates only).
+    DashboardLiveData seedData = propertyChanged
+        ? const DashboardLiveData()
+        : state.liveData;
+    bool hydratedFromCache = false;
+    final cache = snapshotCache;
+    final cacheUserId = permissions?.userId ?? state.workspaceContext.userId;
+    if (cache != null && !seedData.hasAnyData && cacheUserId > 0) {
+      final cached = await cache.readSnapshot(
+        userId: cacheUserId,
+        propertyId: propertyId,
+      );
+      if (!mounted || requestId != _loadSequence) return;
+      if (cached != null && cached.hasAnyData) {
+        seedData = cached;
+        hydratedFromCache = true;
+      }
+    }
 
     final LockedCapabilityItem? ownerAnalyticsLock =
         (permissions != null && !permissions.isOwner)
         ? permissions.findLockForCapability('OWNER_ANALYTICS')
         : null;
 
-    Future<DashboardSectionResult<T>> guardOwnerAnalytics<T>(
-      Future<DashboardSectionResult<T>> Function() loader,
-    ) {
-      if (ownerAnalyticsLock != null) {
-        return Future.value(
-          DashboardSectionResult<T>.restricted(
-            errorCode: ownerAnalyticsLock.errorCode,
-            message: ownerAnalyticsLock.reason.isNotEmpty
-                ? ownerAnalyticsLock.reason
-                : 'Owner analytics requires owner role or Premium delegation.',
-            requiredFeature:
-                ownerAnalyticsLock.requiredFeature ?? 'OWNER_ANALYTICS',
-          ),
-        );
-      }
-      return loader();
+    DashboardSectionResult<T> lockedResult<T>() {
+      final lock = ownerAnalyticsLock!;
+      return DashboardSectionResult<T>.restricted(
+        errorCode: lock.errorCode,
+        message: lock.reason.isNotEmpty
+            ? lock.reason
+            : 'Owner analytics requires owner role or Premium delegation.',
+        requiredFeature: lock.requiredFeature ?? 'OWNER_ANALYTICS',
+      );
     }
 
-    late final List<Object> results;
+    final initialLiveData = DashboardLiveData(
+      overview: DashboardSectionResult.loading(
+        staleData: seedData.overview.data,
+      ),
+      revenueTrends: ownerAnalyticsLock != null
+          ? lockedResult<List<RevenueTrendPointDto>>()
+          : DashboardSectionResult.loading(
+              staleData: seedData.revenueTrends.data,
+            ),
+      occupancyAnalytics: ownerAnalyticsLock != null
+          ? lockedResult<OccupancyAnalyticsDto>()
+          : DashboardSectionResult.loading(
+              staleData: seedData.occupancyAnalytics.data,
+            ),
+      guestAnalytics: ownerAnalyticsLock != null
+          ? lockedResult<GuestAnalyticsDto>()
+          : DashboardSectionResult.loading(
+              staleData: seedData.guestAnalytics.data,
+            ),
+      operations: DashboardSectionResult.loading(
+        staleData: seedData.operations.data,
+      ),
+      alerts: DashboardSectionResult.loading(staleData: seedData.alerts.data),
+    );
+
+    final hasSeedData = seedData.hasAnyData;
+    state = state.copyWith(
+      isLoading: !isRefresh && !hasSeedData,
+      isRefreshing: isRefresh,
+      isRevalidating: hasSeedData,
+      isShowingCachedData: hydratedFromCache,
+      isServerWakingUp: false,
+      activePropertyId: propertyId,
+      propertyName: propertyName ?? state.propertyName,
+      clearError: true,
+      liveData: initialLiveData,
+    );
+
+    // Render cold-start awareness: if no live endpoint replies within 5s,
+    // surface a clear "Server is waking up…" banner instead of a frozen skeleton.
+    bool anyLiveResponseReceived = false;
+    _serverWakeupTimer?.cancel();
+    _serverWakeupTimer = Timer(serverWakeupThreshold, () {
+      if (!mounted || requestId != _loadSequence || anyLiveResponseReceived) {
+        return;
+      }
+      state = state.copyWith(isServerWakingUp: true);
+    });
+
+    void applySection(
+      DashboardLiveData Function(DashboardLiveData current) updater, {
+      int? alertCountOverride,
+    }) {
+      if (!mounted || requestId != _loadSequence) return;
+      anyLiveResponseReceived = true;
+      _serverWakeupTimer?.cancel();
+
+      final updatedLive = updater(state.liveData);
+      final stillLoadingAny = updatedLive.isAnySectionLoading;
+      final allCoreFailed =
+          updatedLive.overview.hasError &&
+          updatedLive.operations.hasError &&
+          updatedLive.alerts.hasError;
+
+      state = state.copyWith(
+        isLoading: !updatedLive.hasAnyData && stillLoadingAny,
+        isRefreshing: isRefresh && stillLoadingAny,
+        isRevalidating: updatedLive.hasAnyData && stillLoadingAny,
+        isShowingCachedData: hydratedFromCache && stillLoadingAny,
+        isServerWakingUp: false,
+        activePropertyId: propertyId,
+        lastUpdatedAt: DateTime.now(),
+        liveData: updatedLive,
+        notificationCount: alertCountOverride ?? state.notificationCount,
+        errorMessage: allCoreFailed
+            ? (updatedLive.overview.errorMessage ??
+                  'Unable to load dashboard data.')
+            : null,
+        clearError: !allCoreFailed,
+      );
+    }
+
+    Future<void> runOverview() async {
+      final res = await repo.getOverview(propertyId: propertyId);
+      applySection((cur) => cur.copyWith(overview: res));
+    }
+
+    Future<void> runOperations() async {
+      final res = await repo.getOperations(propertyId: propertyId);
+      applySection((cur) => cur.copyWith(operations: res));
+    }
+
+    Future<void> runAlerts() async {
+      final res = await repo.getAlerts(propertyId: propertyId);
+      final alertCount = (res.data ?? const <DashboardAlertItemDto>[]).fold(
+        0,
+        (sum, item) => sum + (item.count > 0 ? item.count : 1),
+      );
+      applySection(
+        (cur) => cur.copyWith(alerts: res),
+        alertCountOverride: alertCount,
+      );
+    }
+
+    Future<void> runRevenueTrends() async {
+      if (ownerAnalyticsLock != null) return;
+      final res = await repo.getRevenueTrends(propertyId: propertyId);
+      applySection((cur) => cur.copyWith(revenueTrends: res));
+    }
+
+    Future<void> runOccupancyAnalytics() async {
+      if (ownerAnalyticsLock != null) return;
+      final res = await repo.getOccupancyAnalytics(propertyId: propertyId);
+      applySection((cur) => cur.copyWith(occupancyAnalytics: res));
+    }
+
+    Future<void> runGuestAnalytics() async {
+      if (ownerAnalyticsLock != null) return;
+      final res = await repo.getGuestAnalytics(propertyId: propertyId);
+      applySection((cur) => cur.copyWith(guestAnalytics: res));
+    }
+
     try {
-      results = await Future.wait<Object>([
-        repo.getOverview(propertyId: propertyId),
-        guardOwnerAnalytics(() => repo.getRevenueTrends(propertyId: propertyId)),
-        guardOwnerAnalytics(
-          () => repo.getOccupancyAnalytics(propertyId: propertyId),
-        ),
-        guardOwnerAnalytics(() => repo.getGuestAnalytics(propertyId: propertyId)),
-        repo.getOperations(propertyId: propertyId),
-        repo.getAlerts(propertyId: propertyId),
+      await Future.wait<void>([
+        runOverview(),
+        runOperations(),
+        runAlerts(),
+        runRevenueTrends(),
+        runOccupancyAnalytics(),
+        runGuestAnalytics(),
       ]);
     } finally {
       if (requestId == _loadSequence) {
+        _serverWakeupTimer?.cancel();
         _inFlightPropertyId = null;
         _inFlightPermSig = null;
       }
     }
 
-    // Guard against stale async responses after rapid property switches
     if (!mounted || requestId != _loadSequence) return;
     _lastLoadedPermSig = permSig;
 
-    final overview =
-        results[0] as DashboardSectionResult<DashboardOverviewDto>;
-    final revenueTrends =
-        results[1] as DashboardSectionResult<List<RevenueTrendPointDto>>;
-    final occupancyAnalytics =
-        results[2] as DashboardSectionResult<OccupancyAnalyticsDto>;
-    final guestAnalytics =
-        results[3] as DashboardSectionResult<GuestAnalyticsDto>;
-    final operations =
-        results[4] as DashboardSectionResult<DashboardOperationsDto>;
-    final alerts =
-        results[5] as DashboardSectionResult<List<DashboardAlertItemDto>>;
+    // Persist strictly non-PII numeric aggregates for next launch SWR.
+    if (cache != null && cacheUserId > 0 && state.liveData.hasAnyData) {
+      unawaited(
+        cache.writeSnapshot(
+          userId: cacheUserId,
+          propertyId: propertyId,
+          liveData: state.liveData,
+        ),
+      );
+    }
+  }
 
-    final liveData = DashboardLiveData(
-      overview: overview,
-      revenueTrends: revenueTrends,
-      occupancyAnalytics: occupancyAnalytics,
-      guestAnalytics: guestAnalytics,
-      operations: operations,
-      alerts: alerts,
-    );
+  /// Retries a single failed dashboard section without clearing or blocking
+  /// already-loaded sections (`P0-2`).
+  Future<void> retrySection(DashboardSectionKey section) async {
+    final repo = repository;
+    final propertyId = state.activePropertyId;
+    if (repo == null || propertyId == null || propertyId <= 0) return;
 
-    final allCoreFailed =
-        overview.hasError && operations.hasError && alerts.hasError;
+    final int requestId = _loadSequence;
+    final cur = state.liveData;
 
-    final alertCount = (alerts.data ?? const <DashboardAlertItemDto>[]).fold(
-      0,
-      (sum, item) => sum + (item.count > 0 ? item.count : 1),
-    );
+    switch (section) {
+      case DashboardSectionKey.overview:
+        state = state.copyWith(
+          liveData: cur.copyWith(
+            overview: DashboardSectionResult.loading(
+              staleData: cur.overview.data,
+            ),
+          ),
+        );
+        final res = await repo.getOverview(propertyId: propertyId);
+        if (!mounted || requestId != _loadSequence) return;
+        state = state.copyWith(
+          liveData: state.liveData.copyWith(overview: res),
+          isServerWakingUp: false,
+          lastUpdatedAt: DateTime.now(),
+        );
+      case DashboardSectionKey.operations:
+        state = state.copyWith(
+          liveData: cur.copyWith(
+            operations: DashboardSectionResult.loading(
+              staleData: cur.operations.data,
+            ),
+          ),
+        );
+        final res = await repo.getOperations(propertyId: propertyId);
+        if (!mounted || requestId != _loadSequence) return;
+        state = state.copyWith(
+          liveData: state.liveData.copyWith(operations: res),
+          isServerWakingUp: false,
+          lastUpdatedAt: DateTime.now(),
+        );
+      case DashboardSectionKey.alerts:
+        state = state.copyWith(
+          liveData: cur.copyWith(
+            alerts: DashboardSectionResult.loading(staleData: cur.alerts.data),
+          ),
+        );
+        final res = await repo.getAlerts(propertyId: propertyId);
+        if (!mounted || requestId != _loadSequence) return;
+        final alertCount = (res.data ?? const <DashboardAlertItemDto>[]).fold(
+          0,
+          (sum, item) => sum + (item.count > 0 ? item.count : 1),
+        );
+        state = state.copyWith(
+          liveData: state.liveData.copyWith(alerts: res),
+          notificationCount: alertCount,
+          isServerWakingUp: false,
+          lastUpdatedAt: DateTime.now(),
+        );
+      case DashboardSectionKey.revenueTrends:
+        state = state.copyWith(
+          liveData: cur.copyWith(
+            revenueTrends: DashboardSectionResult.loading(
+              staleData: cur.revenueTrends.data,
+            ),
+          ),
+        );
+        final res = await repo.getRevenueTrends(propertyId: propertyId);
+        if (!mounted || requestId != _loadSequence) return;
+        state = state.copyWith(
+          liveData: state.liveData.copyWith(revenueTrends: res),
+          isServerWakingUp: false,
+          lastUpdatedAt: DateTime.now(),
+        );
+      case DashboardSectionKey.occupancyAnalytics:
+        state = state.copyWith(
+          liveData: cur.copyWith(
+            occupancyAnalytics: DashboardSectionResult.loading(
+              staleData: cur.occupancyAnalytics.data,
+            ),
+          ),
+        );
+        final res = await repo.getOccupancyAnalytics(propertyId: propertyId);
+        if (!mounted || requestId != _loadSequence) return;
+        state = state.copyWith(
+          liveData: state.liveData.copyWith(occupancyAnalytics: res),
+          isServerWakingUp: false,
+          lastUpdatedAt: DateTime.now(),
+        );
+      case DashboardSectionKey.guestAnalytics:
+        state = state.copyWith(
+          liveData: cur.copyWith(
+            guestAnalytics: DashboardSectionResult.loading(
+              staleData: cur.guestAnalytics.data,
+            ),
+          ),
+        );
+        final res = await repo.getGuestAnalytics(propertyId: propertyId);
+        if (!mounted || requestId != _loadSequence) return;
+        state = state.copyWith(
+          liveData: state.liveData.copyWith(guestAnalytics: res),
+          isServerWakingUp: false,
+          lastUpdatedAt: DateTime.now(),
+        );
+    }
 
-    state = state.copyWith(
-      isLoading: false,
-      isRefreshing: false,
-      activePropertyId: propertyId,
-      lastUpdatedAt: DateTime.now(),
-      liveData: liveData,
-      notificationCount: alertCount,
-      errorMessage: allCoreFailed
-          ? (overview.errorMessage ?? 'Unable to load dashboard data.')
-          : null,
-      clearError: !allCoreFailed,
-    );
+    final cache = snapshotCache;
+    final cacheUserId =
+        _lastLoadedPermissions?.userId ?? state.workspaceContext.userId;
+    if (cache != null && cacheUserId > 0 && state.liveData.hasAnyData) {
+      unawaited(
+        cache.writeSnapshot(
+          userId: cacheUserId,
+          propertyId: propertyId,
+          liveData: state.liveData,
+        ),
+      );
+    }
   }
 
   void switchRole(RoleType role) {
@@ -441,7 +674,10 @@ class DashboardNotifier extends StateNotifier<DashboardState> {
 final dashboardNotifierProvider =
     StateNotifierProvider<DashboardNotifier, DashboardState>((ref) {
       final repository = ref.watch(dashboardRepositoryProvider);
-      final notifier = DashboardNotifier(repository: repository);
+      final notifier = DashboardNotifier(
+        repository: repository,
+        snapshotCache: DashboardSnapshotCache(),
+      );
 
       void triggerLoad(int? propertyId, UserPermissionsSummary? perms) {
         if (propertyId != null && propertyId > 0) {
@@ -513,7 +749,12 @@ final dashboardNotifierProvider =
 
       // Reactive context synchronization (`BUG-29`) replacing per-build
       // `addPostFrameCallback` sync storms in shell and dashboard widgets.
-      ref.listen<AuthState>(authNotifierProvider, (_, _) {
+      ref.listen<AuthState>(authNotifierProvider, (_, next) {
+        if (next.status == AuthStatus.unauthenticated ||
+            next.status == AuthStatus.sessionExpired) {
+          unawaited(DashboardSnapshotCache.clearAll());
+          return;
+        }
         syncWorkspaceContext();
       });
 

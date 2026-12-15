@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -112,6 +114,7 @@ class _AdminPersistentShell extends ConsumerWidget {
       RouteAccessKind.checkingAccess || RouteAccessKind.redirect =>
         _RouteCheckingAccessView(
           message: accessDecision.reason ?? 'Checking access permissions...',
+          onRetry: () => ref.invalidate(permissionsProvider),
         ),
       RouteAccessKind.accessDenied => _RouteAccessDeniedView(
         message:
@@ -138,15 +141,47 @@ class _AdminPersistentShell extends ConsumerWidget {
   }
 }
 
-class _RouteCheckingAccessView extends StatelessWidget {
+class _RouteCheckingAccessView extends StatefulWidget {
   final String message;
+  final VoidCallback? onRetry;
 
-  const _RouteCheckingAccessView({required this.message});
+  const _RouteCheckingAccessView({
+    required this.message,
+    this.onRetry,
+  });
+
+  @override
+  State<_RouteCheckingAccessView> createState() =>
+      _RouteCheckingAccessViewState();
+}
+
+class _RouteCheckingAccessViewState extends State<_RouteCheckingAccessView> {
+  Timer? _wakeupTimer;
+  bool _showServerWakingUp = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _wakeupTimer = Timer(const Duration(seconds: 5), () {
+      if (mounted) {
+        setState(() => _showServerWakingUp = true);
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _wakeupTimer?.cancel();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
     final c = context.designColors;
     final t = context.designText;
+    final displayMessage = _showServerWakingUp
+        ? 'Server is waking up…'
+        : widget.message;
 
     return Scaffold(
       backgroundColor: c.background,
@@ -155,7 +190,7 @@ class _RouteCheckingAccessView extends StatelessWidget {
           padding: const EdgeInsets.all(DesignSpacing.s24),
           child: Semantics(
             liveRegion: true,
-            label: message,
+            label: displayMessage,
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
@@ -165,11 +200,38 @@ class _RouteCheckingAccessView extends StatelessWidget {
                 ),
                 const SizedBox(height: DesignSpacing.s16),
                 Text(
-                  message,
+                  displayMessage,
                   key: const Key('route_checking_access_text'),
                   textAlign: TextAlign.center,
                   style: t.bodyStrong.copyWith(color: c.textSecondary),
                 ),
+                if (_showServerWakingUp) ...[
+                  const SizedBox(height: DesignSpacing.s8),
+                  Text(
+                    'DormIn servers may take 30–60 seconds on first load. Your workspace will open automatically.',
+                    textAlign: TextAlign.center,
+                    style: t.caption.copyWith(color: c.textSecondary),
+                  ),
+                  if (widget.onRetry != null) ...[
+                    const SizedBox(height: DesignSpacing.s16),
+                    AppButton(
+                      label: 'Retry Now',
+                      size: AppButtonSize.compact,
+                      variant: AppButtonVariant.secondary,
+                      leadingIcon: CupertinoIcons.refresh,
+                      onPressed: () {
+                        setState(() => _showServerWakingUp = false);
+                        _wakeupTimer?.cancel();
+                        _wakeupTimer = Timer(const Duration(seconds: 5), () {
+                          if (mounted) {
+                            setState(() => _showServerWakingUp = true);
+                          }
+                        });
+                        widget.onRetry?.call();
+                      },
+                    ),
+                  ],
+                ],
               ],
             ),
           ),
