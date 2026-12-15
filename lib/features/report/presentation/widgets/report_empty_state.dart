@@ -1,23 +1,30 @@
-import 'package:flutter/material.dart';
-import '../../../../core/design_system/components/states/app_states.dart';
+import 'package:flutter/cupertino.dart';
 
-/// Legacy ReportEmptyState adapter delegating to AppEmptyState.
+import '../../../../core/design/design.dart';
+
+/// Canonical Empty State wrapper for Report screens.
 class ReportEmptyState extends StatelessWidget {
+  final String title;
+  final String message;
   final VoidCallback? onRetry;
 
   const ReportEmptyState({
     super.key,
+    this.title = 'No Data Found',
+    this.message =
+        'There are no records matching your selected date range or search query.',
     this.onRetry,
   });
 
   @override
   Widget build(BuildContext context) {
-    return AppEmptyState(
-      title: 'No Data Found',
-      description: 'There are no records matching your selected date range or search query.',
-      icon: Icons.find_in_page_outlined,
-      onActionTap: onRetry,
-      actionLabel: 'Refresh',
+    return EmptyState(
+      icon: CupertinoIcons.doc_text_search,
+      title: title,
+      message: message,
+      actionLabel: onRetry != null ? 'Refresh' : null,
+      actionIcon: CupertinoIcons.refresh,
+      onAction: onRetry,
     );
   }
 }

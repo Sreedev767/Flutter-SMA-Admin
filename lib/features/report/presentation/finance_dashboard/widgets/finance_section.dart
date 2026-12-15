@@ -1,14 +1,14 @@
 import 'package:flutter/material.dart';
-import '../../../../../core/design_system/foundation/radius/radius_tokens.dart';
-import '../../../../../core/design_system/theme/app_theme_extension.dart';
+
+import '../../../../../core/design/design.dart';
 import '../../../../../core/utils/currency_formatter.dart';
 import '../finance_aggregations.dart';
 
 /// Shared spacing tokens for the Finance overview.
 abstract class FinanceSpacing {
-  static const double pageHorizontal = 20;
-  static const double sectionGap = 32;
-  static const double titleToContent = 16;
+  static const double pageHorizontal = DesignSpacing.s20;
+  static const double sectionGap = DesignSpacing.s32;
+  static const double titleToContent = DesignSpacing.s16;
 }
 
 /// A subtle horizontal divider separating major sections with 28–36dp effective spacing.
@@ -17,14 +17,10 @@ class FinanceSectionDivider extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = context.semanticColors;
+    final c = context.designColors;
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 16),
-      child: Divider(
-        height: 1,
-        thickness: 1,
-        color: colors.border.withValues(alpha: 0.55),
-      ),
+      padding: const EdgeInsets.symmetric(vertical: DesignSpacing.s16),
+      child: Divider(height: 1, thickness: 1, color: c.divider),
     );
   }
 }
@@ -49,8 +45,8 @@ class FinanceSection extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = context.semanticColors;
-    final textTheme = Theme.of(context).textTheme;
+    final c = context.designColors;
+    final t = context.designText;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -61,10 +57,9 @@ class FinanceSection extends StatelessWidget {
             Expanded(
               child: Text(
                 title,
-                style: textTheme.titleMedium?.copyWith(
-                  color: colors.textPrimary,
-                  fontWeight: FontWeight.bold,
-                  letterSpacing: -0.2,
+                style: t.titleSmall.copyWith(
+                  color: c.textPrimary,
+                  fontWeight: FontWeight.w700,
                 ),
               ),
             ),
@@ -73,14 +68,8 @@ class FinanceSection extends StatelessWidget {
           ],
         ),
         if (description != null) ...[
-          const SizedBox(height: 4),
-          Text(
-            description!,
-            style: textTheme.bodySmall?.copyWith(
-              color: colors.textSecondary,
-              height: 1.35,
-            ),
-          ),
+          const SizedBox(height: DesignSpacing.s4),
+          Text(description!, style: t.caption.copyWith(color: c.textSecondary)),
         ],
         const SizedBox(height: FinanceSpacing.titleToContent),
         child,
@@ -89,31 +78,25 @@ class FinanceSection extends StatelessWidget {
   }
 }
 
-/// Text + chevron navigation affordance with a 48dp touch target.
+/// Text + chevron navigation affordance with a >= 48dp touch target.
 class FinanceLinkButton extends StatelessWidget {
   final String label;
   final VoidCallback onTap;
 
-  const FinanceLinkButton({super.key, required this.label, required this.onTap});
+  const FinanceLinkButton({
+    super.key,
+    required this.label,
+    required this.onTap,
+  });
 
   @override
   Widget build(BuildContext context) {
-    final colors = context.semanticColors;
-    return TextButton(
+    return AppButton(
+      label: label,
+      variant: AppButtonVariant.text,
+      size: AppButtonSize.compact,
+      trailingIcon: Icons.chevron_right_rounded,
       onPressed: onTap,
-      style: TextButton.styleFrom(
-        minimumSize: const Size(48, 48),
-        padding: const EdgeInsets.symmetric(horizontal: 8),
-        foregroundColor: colors.brandPrimary,
-        tapTargetSize: MaterialTapTargetSize.padded,
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Text(label, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
-          const Icon(Icons.chevron_right_rounded, size: 18),
-        ],
-      ),
     );
   }
 }
@@ -133,15 +116,19 @@ class FinanceShareRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = context.semanticColors;
-    final textTheme = Theme.of(context).textTheme;
-    final labelStyle = (compact ? textTheme.bodySmall : textTheme.bodyMedium)
-        ?.copyWith(color: colors.textPrimary);
-    final valueStyle = (compact ? textTheme.bodySmall : textTheme.bodyMedium)
-        ?.copyWith(color: colors.textPrimary, fontWeight: FontWeight.w600);
+    final c = context.designColors;
+    final t = context.designText;
+    final labelStyle = (compact ? t.caption : t.body).copyWith(
+      color: c.textPrimary,
+    );
+    final valueStyle = (compact ? t.moneyCaption : t.moneyBody).copyWith(
+      color: c.textPrimary,
+    );
 
     return Padding(
-      padding: EdgeInsets.symmetric(vertical: compact ? 8 : 10),
+      padding: EdgeInsets.symmetric(
+        vertical: compact ? DesignSpacing.s8 : DesignSpacing.s12,
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -155,19 +142,19 @@ class FinanceShareRow extends StatelessWidget {
                   overflow: TextOverflow.ellipsis,
                 ),
               ),
-              const SizedBox(width: 12),
+              const SizedBox(width: DesignSpacing.s12),
               Text(CurrencyFormatter.format(item.amount), style: valueStyle),
               SizedBox(
                 width: 44,
                 child: Text(
                   '${(item.share * 100).round()}%',
                   textAlign: TextAlign.right,
-                  style: textTheme.bodySmall?.copyWith(color: colors.textSecondary),
+                  style: t.caption.copyWith(color: c.textSecondary).tabular,
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 7),
+          const SizedBox(height: DesignSpacing.s8),
           FinanceProgressBar(
             value: item.share,
             color: color,
@@ -193,13 +180,13 @@ class FinanceProgressBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = context.semanticColors;
+    final c = context.designColors;
     return ClipRRect(
-      borderRadius: AppRadius.borderFull,
+      borderRadius: BorderRadius.circular(DesignRadii.pill),
       child: LinearProgressIndicator(
         value: value.clamp(0.0, 1.0),
         minHeight: height,
-        backgroundColor: colors.surfaceContainerHigh,
+        backgroundColor: c.surfaceSecondary,
         valueColor: AlwaysStoppedAnimation<Color>(color),
       ),
     );
@@ -216,25 +203,26 @@ class FinanceInlineMessage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = context.semanticColors;
-    final textTheme = Theme.of(context).textTheme;
+    final c = context.designColors;
+    final t = context.designText;
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 8),
+      padding: const EdgeInsets.symmetric(vertical: DesignSpacing.s8),
       child: Row(
         children: [
-          Icon(Icons.info_outline_rounded, size: 18, color: colors.textSecondary),
-          const SizedBox(width: 10),
+          Icon(Icons.info_outline_rounded, size: 18, color: c.textSecondary),
+          const SizedBox(width: DesignSpacing.s12),
           Expanded(
             child: Text(
               message,
-              style: textTheme.bodyMedium?.copyWith(color: colors.textSecondary),
+              style: t.body.copyWith(color: c.textSecondary),
             ),
           ),
           if (onRetry != null)
-            TextButton(
+            AppButton(
+              label: 'Retry',
+              variant: AppButtonVariant.text,
+              size: AppButtonSize.compact,
               onPressed: onRetry,
-              style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
-              child: const Text('Retry'),
             ),
         ],
       ),
@@ -242,7 +230,7 @@ class FinanceInlineMessage extends StatelessWidget {
   }
 }
 
-/// Label above a large, scale-down-safe INR value.
+/// Label above a large, scale-down-safe tabular INR value.
 class FinanceFigure extends StatelessWidget {
   final String label;
   final double amount;
@@ -259,27 +247,25 @@ class FinanceFigure extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = context.semanticColors;
-    final textTheme = Theme.of(context).textTheme;
+    final c = context.designColors;
+    final t = context.designText;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
       children: [
-        Text(
-          label,
-          style: textTheme.bodySmall?.copyWith(color: colors.textSecondary),
-        ),
-        const SizedBox(height: 4),
+        Text(label, style: t.caption.copyWith(color: c.textSecondary)),
+        const SizedBox(height: DesignSpacing.s4),
         FittedBox(
           fit: BoxFit.scaleDown,
           alignment: Alignment.centerLeft,
           child: Text(
             CurrencyFormatter.format(amount),
-            style: (large ? textTheme.headlineMedium : textTheme.titleLarge)?.copyWith(
-              color: valueColor ?? colors.textPrimary,
-              fontWeight: FontWeight.w700,
-              letterSpacing: -0.3,
-            ),
+            style: (large ? t.titleLarge : t.moneyTitle)
+                .copyWith(
+                  color: valueColor ?? c.textPrimary,
+                  fontWeight: FontWeight.w700,
+                )
+                .tabular,
           ),
         ),
       ],

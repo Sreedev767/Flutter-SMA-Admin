@@ -500,7 +500,10 @@ void main() {
             child: MaterialApp.router(routerConfig: router),
           ),
         );
-        await tester.pumpAndSettle();
+        // Pump frames while the pulsing ReportSkeletonLoader is active (the
+        // unmocked report request stays loading in this navigation-only test).
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 50));
 
         await tester.tap(find.byType(IconButton).first);
         await tester.pumpAndSettle();

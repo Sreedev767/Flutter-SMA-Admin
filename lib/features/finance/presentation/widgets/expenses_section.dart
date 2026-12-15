@@ -1,17 +1,12 @@
-import 'package:figma_squircle/figma_squircle.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../../core/design_system/components/ios_g2_bottom_sheet.dart';
-import '../../../../core/design_system/components/ios_g2_button.dart';
-import '../../../../core/design_system/components/ios_g2_card.dart';
-import '../../../../core/design_system/components/ios_g2_text_field.dart';
-import '../../../../core/design_system/foundation/colors/app_colors.dart';
-import '../../../../core/design_system/foundation/shapes/app_shapes.dart';
+import '../../../../core/design/design.dart';
 import '../../../../core/security/permissions/permission_gate.dart';
 import '../../../../core/security/permissions/user_permissions_model.dart';
+import '../../../../core/validation/domain/form_validators.dart';
 import '../../../rooms/presentation/widgets/bed_status_style.dart';
 import '../../application/finance_notifier.dart';
 import '../../application/finance_state.dart';
@@ -20,7 +15,7 @@ import 'payment_detail_sheet.dart';
 
 /// Section C of Unified Finance Hub:
 /// Filterable Quick Expense Logger (`EB/Electricity`, `Water`, `Groceries/Mess`,
-/// `Staff Salary`, `Repairs/Maintenance`, `Misc`) with `+ Add Expense` G2 sheet
+/// `Staff Salary`, `Repairs/Maintenance`, `Misc`) with `+ Add Expense` sheet
 /// backed by `PrioritizedOfflineRequestQueue` when offline.
 class ExpensesSection extends StatelessWidget {
   final FinanceState state;
@@ -45,13 +40,8 @@ class ExpensesSection extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final textPrimary = isDark
-        ? AppColors.darkTextPrimary
-        : AppColors.lightTextPrimary;
-    final textSecondary = isDark
-        ? AppColors.darkTextSecondary
-        : AppColors.lightTextSecondary;
+    final c = context.designColors;
+    final t = context.designText;
     final categories = ['All', ...FinanceExpenseCategories.all];
     final items = state.filteredExpenses;
 
@@ -59,8 +49,8 @@ class ExpensesSection extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         // Top Expense Summary + Add CTA
-        IosG2Card(
-          padding: const EdgeInsets.all(16),
+        AppCard(
+          padding: DesignSpacing.insetCard,
           child: Row(
             children: [
               Expanded(
@@ -71,36 +61,29 @@ class ExpensesSection extends StatelessWidget {
                       state.selectedExpenseCategory == 'All'
                           ? 'Total Logged Expenses'
                           : state.selectedExpenseCategory,
-                      style: TextStyle(
-                        fontSize: 12.5,
+                      style: t.caption.copyWith(
                         fontWeight: FontWeight.w600,
-                        color: textSecondary,
+                        color: c.textSecondary,
                       ),
                     ),
-                    const SizedBox(height: 4),
-                    Text(
-                      formatInr(state.totalFilteredExpenses),
-                      style: TextStyle(
-                        fontSize: 22,
-                        fontWeight: FontWeight.w800,
-                        letterSpacing: -0.5,
-                        color: textPrimary,
-                      ),
+                    const SizedBox(height: DesignSpacing.s4),
+                    AmountText(
+                      amount: state.totalFilteredExpenses,
+                      size: AmountTextSize.title,
                     ),
                   ],
                 ),
               ),
+              const SizedBox(width: DesignSpacing.s12),
               PermissionGate(
                 menuKey: 'assets.payments',
                 action: PermissionActionType.create,
                 hideWhenLocked: true,
-                child: IosG2Button(
+                child: AppButton(
                   label: 'Add Expense',
                   leadingIcon: CupertinoIcons.add,
-                  expand: false,
-                  height: 42,
+                  size: AppButtonSize.compact,
                   onPressed: () {
-                    HapticFeedback.lightImpact();
                     showAddExpenseSheet(context: context);
                   },
                 ),
@@ -110,31 +93,28 @@ class ExpensesSection extends StatelessWidget {
         ),
 
         if (state.queuedOfflineExpenses.isNotEmpty) ...[
-          const SizedBox(height: 10),
-          IosG2Card(
-            borderColor: AppColors.appleOrange.withValues(alpha: 0.45),
-            backgroundColor: AppColors.appleOrange.withValues(
-              alpha: isDark ? 0.16 : 0.08,
+          const SizedBox(height: DesignSpacing.s12),
+          AppCard(
+            borderColor: c.warning.border,
+            backgroundColor: c.warning.background,
+            padding: const EdgeInsets.symmetric(
+              horizontal: DesignSpacing.s12,
+              vertical: DesignSpacing.s12,
             ),
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
             child: Row(
               children: [
-                const Icon(
+                Icon(
                   CupertinoIcons.cloud_upload_fill,
                   size: 18,
-                  color: AppColors.appleOrange,
+                  color: c.warning.foreground,
                 ),
-                const SizedBox(width: 10),
+                const SizedBox(width: DesignSpacing.s12),
                 Expanded(
                   child: Text(
                     '${state.queuedOfflineExpenses.length} offline expense'
                     '${state.queuedOfflineExpenses.length == 1 ? '' : 's'} '
                     'queued with Idempotency-Key. Pull to sync when online.',
-                    style: TextStyle(
-                      fontSize: 12.5,
-                      fontWeight: FontWeight.w600,
-                      color: textPrimary,
-                    ),
+                    style: t.labelCompact.copyWith(color: c.textPrimary),
                   ),
                 ),
               ],
@@ -142,105 +122,34 @@ class ExpensesSection extends StatelessWidget {
           ),
         ],
 
-        const SizedBox(height: 14),
+        const SizedBox(height: DesignSpacing.s12),
 
-        // Category Filter Chips
-        SizedBox(
-          height: 38,
-          child: ListView.separated(
-            scrollDirection: Axis.horizontal,
-            itemCount: categories.length,
-            separatorBuilder: (_, _) => const SizedBox(width: 8),
-            itemBuilder: (context, idx) {
-              final cat = categories[idx];
-              final selected = state.selectedExpenseCategory == cat;
-              return GestureDetector(
-                onTap: () {
-                  HapticFeedback.selectionClick();
-                  onCategorySelected(cat);
-                },
-                child: AnimatedContainer(
-                  duration: const Duration(milliseconds: 160),
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 14,
-                    vertical: 8,
-                  ),
-                  decoration: ShapeDecoration(
-                    color: selected
-                        ? AppColors.brandRose
-                        : (isDark
-                              ? AppColors.darkSurface
-                              : AppColors.lightSurface),
-                    shape: SmoothRectangleBorder(
-                      borderRadius: AppShapes.chipBorderRadius,
-                      side: BorderSide(
-                        color: selected
-                            ? AppColors.brandRose
-                            : (isDark
-                                  ? AppColors.darkSeparator
-                                  : AppColors.lightGroupedSeparator),
-                      ),
-                    ),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      if (cat != 'All') ...[
-                        Icon(
-                          iconForCategory(cat),
-                          size: 13,
-                          color: selected ? Colors.white : textSecondary,
-                        ),
-                        const SizedBox(width: 6),
-                      ],
-                      Text(
-                        cat,
-                        style: TextStyle(
-                          fontSize: 12.5,
-                          fontWeight: FontWeight.w600,
-                          color: selected ? Colors.white : textPrimary,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              );
-            },
-          ),
+        // Category Filter Chips (`>= 48dp` targets)
+        ChipSelector<String>.single(
+          scrollable: true,
+          selected: state.selectedExpenseCategory,
+          options: [
+            for (final cat in categories)
+              ChipSelectorOption<String>(
+                value: cat,
+                label: cat,
+                icon: cat == 'All' ? null : iconForCategory(cat),
+              ),
+          ],
+          onChanged: onCategorySelected,
         ),
 
-        const SizedBox(height: 14),
+        const SizedBox(height: DesignSpacing.s12),
 
         if (items.isEmpty)
-          IosG2Card(
-            padding: const EdgeInsets.symmetric(vertical: 30, horizontal: 20),
-            child: Column(
-              children: [
-                Icon(
-                  CupertinoIcons.tray,
-                  size: 36,
-                  color: textSecondary.withValues(alpha: 0.7),
-                ),
-                const SizedBox(height: 10),
-                Text(
-                  'No expenses in ${state.selectedExpenseCategory}',
-                  style: TextStyle(
-                    fontSize: 15,
-                    fontWeight: FontWeight.w600,
-                    color: textPrimary,
-                  ),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  'Tap Add Expense to log electricity, water, groceries, salaries, or repairs.',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(fontSize: 13, color: textSecondary),
-                ),
-              ],
-            ),
+          EmptyState(
+            icon: CupertinoIcons.tray,
+            title: 'No expenses in ${state.selectedExpenseCategory}',
+            message:
+                'Tap Add Expense to log electricity, water, groceries, salaries, or repairs.',
           )
         else
-          IosG2Card(
+          AppCard(
             padding: EdgeInsets.zero,
             child: Column(
               children: [
@@ -257,13 +166,7 @@ class ExpensesSection extends StatelessWidget {
                     },
                   ),
                   if (i < items.length - 1)
-                    Divider(
-                      height: 1,
-                      indent: 64,
-                      color: isDark
-                          ? AppColors.darkSeparator
-                          : AppColors.lightGroupedSeparator,
-                    ),
+                    Divider(height: 1, indent: 64, color: c.divider),
                 ],
               ],
             ),
@@ -281,102 +184,109 @@ class _ExpenseRowTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final textPrimary = isDark
-        ? AppColors.darkTextPrimary
-        : AppColors.lightTextPrimary;
-    final textSecondary = isDark
-        ? AppColors.darkTextSecondary
-        : AppColors.lightTextSecondary;
-    final accent = item.queuedOffline
-        ? AppColors.appleOrange
-        : AppColors.brandRose;
+    final c = context.designColors;
+    final t = context.designText;
+    final iconBg = item.queuedOffline ? c.warning.background : c.brandContainer;
+    final iconBorder = item.queuedOffline ? c.warning.border : c.brandBorder;
+    final iconFg = item.queuedOffline ? c.warning.foreground : c.brandText;
 
-    return InkWell(
-      onTap: onTap,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
-        child: Row(
-          children: [
-            Container(
-              width: 40,
-              height: 40,
-              decoration: ShapeDecoration(
-                color: accent.withValues(alpha: isDark ? 0.2 : 0.11),
-                shape: SmoothRectangleBorder(
-                  borderRadius: AppShapes.chipBorderRadius,
-                ),
-              ),
-              child: Icon(
-                ExpensesSection.iconForCategory(item.category),
-                size: 19,
-                color: accent,
-              ),
+    return Semantics(
+      button: true,
+      label:
+          '${item.notes.isNotEmpty ? item.notes : item.category}, ${formatInr(item.amount)}',
+      child: InkWell(
+        onTap: onTap,
+        hoverColor: c.interactiveHover,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(
+            minHeight: DesignSpacing.minTouchTarget,
+          ),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(
+              horizontal: DesignSpacing.s16,
+              vertical: DesignSpacing.s12,
             ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    item.notes.isNotEmpty ? item.notes : item.category,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w600,
-                      color: textPrimary,
-                    ),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    '${item.category} / ${item.paymentMode} / ${item.formattedDate}',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(fontSize: 12.5, color: textSecondary),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(width: 10),
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.end,
+            child: Row(
               children: [
-                Text(
-                  '-${formatInr(item.amount)}',
-                  style: TextStyle(
-                    fontSize: 15,
-                    fontWeight: FontWeight.w700,
-                    color: accent,
+                Container(
+                  width: 40,
+                  height: 40,
+                  decoration: DesignRadii.decoration(
+                    color: iconBg,
+                    radius: DesignRadii.chip,
+                    borderColor: iconBorder,
+                  ),
+                  child: Icon(
+                    ExpensesSection.iconForCategory(item.category),
+                    size: 19,
+                    color: iconFg,
                   ),
                 ),
-                const SizedBox(height: 2),
-                Text(
-                  item.queuedOffline ? 'QUEUED OFFLINE' : item.receiptNumber,
-                  style: TextStyle(
-                    fontSize: 10.5,
-                    fontWeight: FontWeight.w700,
-                    color: item.queuedOffline
-                        ? AppColors.appleOrange
-                        : textSecondary,
+                const SizedBox(width: DesignSpacing.s12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        item.notes.isNotEmpty ? item.notes : item.category,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: t.bodyStrong.copyWith(color: c.textPrimary),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        '${item.category} / ${item.paymentMode} / ${item.formattedDate}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: t.caption.copyWith(color: c.textSecondary),
+                      ),
+                    ],
                   ),
+                ),
+                const SizedBox(width: DesignSpacing.s12),
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    Text(
+                      '-${formatInr(item.amount)}',
+                      style: t.moneyBody.copyWith(color: iconFg),
+                    ),
+                    const SizedBox(height: 2),
+                    if (item.queuedOffline)
+                      const StatusChip(
+                        status: DormInStatus.due,
+                        label: 'QUEUED OFFLINE',
+                        compact: true,
+                        showDot: false,
+                      )
+                    else
+                      Text(
+                        item.receiptNumber,
+                        style: t.caption
+                            .copyWith(
+                              fontWeight: FontWeight.w600,
+                              color: c.textSecondary,
+                            )
+                            .tabular,
+                      ),
+                  ],
                 ),
               ],
             ),
-          ],
+          ),
         ),
       ),
     );
   }
 }
 
-/// `+ Add Expense` Apple HIG G2 bottom sheet with offline queue support.
+/// `+ Add Expense` canonical [BottomSheetScaffold] with offline queue support.
 Future<void> showAddExpenseSheet({required BuildContext context}) {
-  return showIosG2BottomSheet<void>(
+  return showDesignBottomSheet<void>(
     context: context,
     title: 'Log Property Expense',
     subtitle: 'Saved online or safely queued offline with Idempotency-Key',
-    builder: (_) => const _AddExpenseSheetBody(),
+    bodyBuilder: (_) => const _AddExpenseSheetBody(),
   );
 }
 
@@ -408,8 +318,12 @@ class _AddExpenseSheetBodyState extends ConsumerState<_AddExpenseSheetBody> {
   }
 
   Future<void> _submit() async {
-    final amount = double.tryParse(_amountCtrl.text.trim().replaceAll(',', ''));
-    if (amount == null || amount <= 0) {
+    final amountError = FormValidators.money(
+      _amountCtrl.text,
+      label: 'Expense amount',
+      min: 0.01,
+    );
+    if (amountError != null) {
       setState(() => _error = 'Please enter a valid expense amount.');
       return;
     }
@@ -417,7 +331,29 @@ class _AddExpenseSheetBodyState extends ConsumerState<_AddExpenseSheetBody> {
       setState(() => _error = 'Please enter a brief expense description.');
       return;
     }
+    final textError = FormValidators.firstError([
+      () => FormValidators.maxLength(
+        _descCtrl.text,
+        FormValidators.maxNotesLength,
+        label: 'Description',
+      ),
+      () => FormValidators.maxLength(
+        _vendorCtrl.text,
+        FormValidators.maxNameLength,
+        label: 'Vendor',
+      ),
+      () => FormValidators.maxLength(
+        _refCtrl.text,
+        FormValidators.maxShortTextLength,
+        label: 'Reference',
+      ),
+    ]);
+    if (textError != null) {
+      setState(() => _error = textError);
+      return;
+    }
 
+    final amount = FormValidators.parseMoney(_amountCtrl.text)!;
     HapticFeedback.mediumImpact();
     setState(() {
       _submitting = true;
@@ -461,193 +397,105 @@ class _AddExpenseSheetBodyState extends ConsumerState<_AddExpenseSheetBody> {
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final textPrimary = isDark
-        ? AppColors.darkTextPrimary
-        : AppColors.lightTextPrimary;
-    final textSecondary = isDark
-        ? AppColors.darkTextSecondary
-        : AppColors.lightTextSecondary;
+    final c = context.designColors;
+    final t = context.designText;
+    final parsedAmt = FormValidators.parseMoney(_amountCtrl.text);
 
-    return SingleChildScrollView(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Text(
-            'Expense Category',
-            style: TextStyle(
-              fontSize: 13,
-              fontWeight: FontWeight.w600,
-              color: textSecondary,
-            ),
-          ),
-          const SizedBox(height: 8),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              for (final cat in FinanceExpenseCategories.all)
-                GestureDetector(
-                  onTap: () {
-                    HapticFeedback.selectionClick();
-                    setState(() => _selectedCategory = cat);
-                  },
-                  child: AnimatedContainer(
-                    duration: const Duration(milliseconds: 160),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 9,
-                    ),
-                    decoration: ShapeDecoration(
-                      color: _selectedCategory == cat
-                          ? AppColors.brandRose
-                          : (isDark
-                                ? AppColors.darkElevatedSurface
-                                : AppColors.lightBackground),
-                      shape: SmoothRectangleBorder(
-                        borderRadius: AppShapes.chipBorderRadius,
-                        side: BorderSide(
-                          color: _selectedCategory == cat
-                              ? AppColors.brandRose
-                              : (isDark
-                                    ? AppColors.darkSeparator
-                                    : AppColors.lightGroupedSeparator),
-                        ),
-                      ),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(
-                          ExpensesSection.iconForCategory(cat),
-                          size: 13,
-                          color: _selectedCategory == cat
-                              ? Colors.white
-                              : textSecondary,
-                        ),
-                        const SizedBox(width: 6),
-                        Text(
-                          cat,
-                          style: TextStyle(
-                            fontSize: 12.5,
-                            fontWeight: FontWeight.w600,
-                            color: _selectedCategory == cat
-                                ? Colors.white
-                                : textPrimary,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-            ],
-          ),
-          const SizedBox(height: 14),
-          IosG2TextField(
-            controller: _amountCtrl,
-            label: 'Amount (INR)',
-            hintText: '2400',
-            prefixIcon: CupertinoIcons.money_dollar_circle,
-            keyboardType: const TextInputType.numberWithOptions(decimal: true),
-          ),
-          const SizedBox(height: 12),
-          IosG2TextField(
-            controller: _descCtrl,
-            label: 'Description',
-            hintText: 'e.g., BESCOM EB bill - Block A',
-            prefixIcon: CupertinoIcons.doc_text,
-          ),
-          const SizedBox(height: 12),
-          Text(
-            'Paid Via',
-            style: TextStyle(
-              fontSize: 13,
-              fontWeight: FontWeight.w600,
-              color: textSecondary,
-            ),
-          ),
-          const SizedBox(height: 8),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              for (final mode in FinancePaymentModes.all)
-                GestureDetector(
-                  onTap: () {
-                    HapticFeedback.selectionClick();
-                    setState(() => _selectedMode = mode);
-                  },
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 14,
-                      vertical: 8,
-                    ),
-                    decoration: ShapeDecoration(
-                      color: _selectedMode == mode
-                          ? AppColors.brandRose
-                          : (isDark
-                                ? AppColors.darkElevatedSurface
-                                : AppColors.lightBackground),
-                      shape: SmoothRectangleBorder(
-                        borderRadius: AppShapes.chipBorderRadius,
-                        side: BorderSide(
-                          color: _selectedMode == mode
-                              ? AppColors.brandRose
-                              : (isDark
-                                    ? AppColors.darkSeparator
-                                    : AppColors.lightGroupedSeparator),
-                        ),
-                      ),
-                    ),
-                    child: Text(
-                      mode,
-                      style: TextStyle(
-                        fontSize: 12.5,
-                        fontWeight: FontWeight.w600,
-                        color: _selectedMode == mode
-                            ? Colors.white
-                            : textPrimary,
-                      ),
-                    ),
-                  ),
-                ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          IosG2TextField(
-            controller: _vendorCtrl,
-            label: 'Vendor / Payee (Optional)',
-            hintText: 'e.g., Sri Lakshmi Water Tankers',
-            prefixIcon: CupertinoIcons.building_2_fill,
-          ),
-          const SizedBox(height: 12),
-          IosG2TextField(
-            controller: _refCtrl,
-            label: 'Bill / Reference No. (Optional)',
-            hintText: 'e.g., INV-8821',
-            prefixIcon: CupertinoIcons.number,
-          ),
-          if (_error != null) ...[
-            const SizedBox(height: 10),
-            Text(
-              _error!,
-              style: const TextStyle(
-                fontSize: 13,
-                color: AppColors.appleRed,
-                fontWeight: FontWeight.w500,
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        ChipSelector<String>.single(
+          label: 'Expense Category',
+          selected: _selectedCategory,
+          options: [
+            for (final cat in FinanceExpenseCategories.all)
+              ChipSelectorOption<String>(
+                value: cat,
+                label: cat,
+                icon: ExpensesSection.iconForCategory(cat),
               ),
-            ),
           ],
-          const SizedBox(height: 18),
-          IosG2Button(
-            label: 'Save Expense',
-            leadingIcon: CupertinoIcons.checkmark_circle_fill,
-            isLoading: _submitting,
-            onPressed: _submit,
+          onChanged: (cat) => setState(() => _selectedCategory = cat),
+        ),
+        const SizedBox(height: DesignSpacing.s16),
+        AppTextField(
+          controller: _amountCtrl,
+          label: 'Amount (INR)',
+          hintText: '2400',
+          prefixIcon: CupertinoIcons.money_dollar_circle,
+          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+          onChanged: (_) => setState(() {}),
+        ),
+        const SizedBox(height: DesignSpacing.s8),
+        AmountQuickChips(
+          amounts: const [500, 1000, 2500, 5000],
+          selectedAmount: parsedAmt,
+          scrollable: true,
+          onSelected: (val) {
+            setState(() {
+              _amountCtrl.text = val.round().toString();
+            });
+          },
+        ),
+        const SizedBox(height: DesignSpacing.s12),
+        AppTextField(
+          controller: _descCtrl,
+          label: 'Description',
+          hintText: 'e.g., BESCOM EB bill - Block A',
+          prefixIcon: CupertinoIcons.doc_text,
+          maxLength: FormValidators.maxNotesLength,
+        ),
+        const SizedBox(height: DesignSpacing.s12),
+        ChipSelector<String>.single(
+          label: 'Paid Via',
+          selected: _selectedMode,
+          options: [
+            for (final mode in FinancePaymentModes.all)
+              ChipSelectorOption<String>(value: mode, label: mode),
+          ],
+          onChanged: (mode) => setState(() => _selectedMode = mode),
+        ),
+        const SizedBox(height: DesignSpacing.s12),
+        AppTextField(
+          controller: _vendorCtrl,
+          label: 'Vendor / Payee (Optional)',
+          hintText: 'e.g., Sri Lakshmi Water Tankers',
+          prefixIcon: CupertinoIcons.building_2_fill,
+          maxLength: FormValidators.maxNameLength,
+        ),
+        const SizedBox(height: DesignSpacing.s12),
+        AppTextField(
+          controller: _refCtrl,
+          label: 'Bill / Reference No. (Optional)',
+          hintText: 'e.g., INV-8821',
+          prefixIcon: CupertinoIcons.number,
+          maxLength: FormValidators.maxShortTextLength,
+        ),
+        if (_error != null) ...[
+          const SizedBox(height: DesignSpacing.s12),
+          Container(
+            padding: const EdgeInsets.all(DesignSpacing.s12),
+            decoration: DesignRadii.decoration(
+              color: c.danger.background,
+              radius: DesignRadii.chip,
+              borderColor: c.danger.border,
+            ),
+            child: Text(
+              _error!,
+              style: t.labelCompact.copyWith(color: c.danger.foreground),
+            ),
           ),
         ],
-      ),
+        const SizedBox(height: DesignSpacing.s16),
+        AppButton(
+          label: 'Save Expense',
+          leadingIcon: CupertinoIcons.checkmark_circle_fill,
+          isLoading: _submitting,
+          expand: true,
+          onPressed: _submitting ? null : _submit,
+        ),
+      ],
     );
   }
 }

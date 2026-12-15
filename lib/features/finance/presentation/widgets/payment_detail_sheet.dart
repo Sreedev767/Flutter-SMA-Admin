@@ -1,23 +1,18 @@
-import 'package:figma_squircle/figma_squircle.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../../core/design_system/components/ios_g2_bottom_sheet.dart';
-import '../../../../core/design_system/components/ios_g2_button.dart';
-import '../../../../core/design_system/components/ios_g2_card.dart';
-import '../../../../core/design_system/components/ios_g2_text_field.dart';
-import '../../../../core/design_system/foundation/colors/app_colors.dart';
-import '../../../../core/design_system/foundation/shapes/app_shapes.dart';
+import '../../../../core/design/design.dart';
 import '../../../../core/security/permissions/permission_gate.dart';
 import '../../../../core/security/permissions/user_permissions_model.dart';
+import '../../../../core/validation/domain/form_validators.dart';
 import '../../../rooms/presentation/widgets/bed_status_style.dart';
 import '../../application/finance_notifier.dart';
 import '../../infrastructure/dtos/finance_dtos.dart';
 import '../../infrastructure/services/finance_pdf_service.dart';
 
-/// Displays an Apple HIG G2 bottom sheet for a ledger transaction with:
+/// Displays a canonical [BottomSheetScaffold] for a ledger transaction with:
 /// - Full receipt & GST/invoice details (`GetPaymentDetails`)
 /// - Branded PDF Receipt download/share (`FinancePdfService`)
 /// - 1-Tap WhatsApp Receipt Share
@@ -28,13 +23,13 @@ Future<void> showPaymentDetailSheet({
   required PaymentLedgerItemDto payment,
   required String propertyName,
 }) {
-  return showIosG2BottomSheet<void>(
+  return showDesignBottomSheet<void>(
     context: context,
     title: payment.isReversal
         ? 'Credit Note Reversal'
         : (payment.isExpense ? 'Expense Voucher' : 'Payment Receipt'),
     subtitle: payment.receiptNumber,
-    builder: (_) => _PaymentDetailSheetBody(
+    bodyBuilder: (_) => _PaymentDetailSheetBody(
       initialPayment: payment,
       propertyName: propertyName,
     ),
@@ -152,6 +147,22 @@ class _PaymentDetailSheetBodyState
       );
       return;
     }
+    final lengthErr = FormValidators.firstError([
+      () => FormValidators.maxLength(
+        reason,
+        FormValidators.maxNotesLength,
+        label: 'Reversal reason',
+      ),
+      () => FormValidators.maxLength(
+        _refCtrl.text,
+        FormValidators.maxShortTextLength,
+        label: 'Reference number',
+      ),
+    ]);
+    if (lengthErr != null) {
+      setState(() => _localError = lengthErr);
+      return;
+    }
 
     HapticFeedback.mediumImpact();
     final confirmed = await showCupertinoDialog<bool>(
@@ -214,334 +225,320 @@ class _PaymentDetailSheetBodyState
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final textPrimary = isDark
-        ? AppColors.darkTextPrimary
-        : AppColors.lightTextPrimary;
-    final textSecondary = isDark
-        ? AppColors.darkTextSecondary
-        : AppColors.lightTextSecondary;
-    final surfaceBg = isDark
-        ? AppColors.darkElevatedSurface
-        : AppColors.lightBackground;
+    final c = context.designColors;
+    final t = context.designText;
 
-    final amountColor = _payment.isReversed || _payment.isReversal
-        ? AppColors.appleRed
-        : (_payment.isExpense ? AppColors.appleOrange : AppColors.appleGreen);
+    final DesignStatusToken amountTone =
+        _payment.isReversed || _payment.isReversal
+        ? c.danger
+        : (_payment.isExpense ? c.warning : c.statusPaid);
+    final DormInStatus badgeStatus = _payment.isReversed || _payment.isReversal
+        ? DormInStatus.overdue
+        : (_payment.queuedOffline ? DormInStatus.due : DormInStatus.paid);
 
-    return SingleChildScrollView(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          // Hero Amount Banner
-          IosG2Card(
-            backgroundColor: surfaceBg,
-            padding: const EdgeInsets.all(16),
-            child: Row(
-              children: [
-                Container(
-                  width: 46,
-                  height: 46,
-                  decoration: ShapeDecoration(
-                    color: amountColor.withValues(alpha: isDark ? 0.2 : 0.12),
-                    shape: SmoothRectangleBorder(
-                      borderRadius: AppShapes.chipBorderRadius,
-                    ),
-                  ),
-                  child: Icon(
-                    _payment.isReversed || _payment.isReversal
-                        ? CupertinoIcons.arrow_uturn_left_circle_fill
-                        : (_payment.isExpense
-                              ? CupertinoIcons.arrow_up_right_circle_fill
-                              : CupertinoIcons.arrow_down_left_circle_fill),
-                    color: amountColor,
-                    size: 24,
-                  ),
-                ),
-                const SizedBox(width: 14),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        '${_payment.isExpense || _payment.isReversal ? '-' : '+'}${formatInr(_payment.amount)}',
-                        style: TextStyle(
-                          fontSize: 22,
-                          fontWeight: FontWeight.w700,
-                          letterSpacing: -0.5,
-                          color: amountColor,
-                        ),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        '${_payment.paymentMode} / ${_payment.formattedDate}',
-                        style: TextStyle(fontSize: 13, color: textSecondary),
-                      ),
-                    ],
-                  ),
-                ),
-                _StatusBadge(
-                  label: _payment.status,
-                  color: _payment.isReversed || _payment.isReversal
-                      ? AppColors.appleRed
-                      : (_payment.queuedOffline
-                            ? AppColors.appleOrange
-                            : AppColors.appleGreen),
-                ),
-              ],
-            ),
-          ),
-
-          if (_loadingDetails) ...[
-            const SizedBox(height: 10),
-            const Center(child: CupertinoActivityIndicator()),
-          ],
-
-          // Credit Note Confirmation Banner (post-reversal)
-          if (_reversalResult != null) ...[
-            const SizedBox(height: 12),
-            IosG2Card(
-              borderColor: AppColors.appleGreen.withValues(alpha: 0.45),
-              backgroundColor: AppColors.appleGreen.withValues(
-                alpha: isDark ? 0.16 : 0.08,
-              ),
-              padding: const EdgeInsets.all(14),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      const Icon(
-                        CupertinoIcons.checkmark_seal_fill,
-                        color: AppColors.appleGreen,
-                        size: 20,
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          'Credit Note Issued (#${_reversalResult!.reversalPaymentId})',
-                          style: TextStyle(
-                            fontSize: 14.5,
-                            fontWeight: FontWeight.w700,
-                            color: textPrimary,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 6),
-                  Text(
-                    'Reason: ${_reversalResult!.reason}',
-                    style: TextStyle(fontSize: 13, color: textSecondary),
-                  ),
-                  const SizedBox(height: 12),
-                  IosG2Button(
-                    label: 'Download Credit Note PDF',
-                    leadingIcon: CupertinoIcons.doc_text_fill,
-                    height: 44,
-                    isLoading: _isGeneratingPdf,
-                    onPressed: _downloadCreditNotePdf,
-                  ),
-                ],
-              ),
-            ),
-          ],
-
-          const SizedBox(height: 14),
-
-          // Metadata Rows
-          IosG2Card(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-            child: Column(
-              children: [
-                _DetailRow(
-                  label: _payment.isExpense ? 'Description' : 'Resident',
-                  value: _payment.displayTitle,
-                ),
-                if (_payment.unitLabel.isNotEmpty)
-                  _DetailRow(label: 'Room / Bed', value: _payment.unitLabel),
-                _DetailRow(label: 'Category', value: _payment.category),
-                if (_payment.transactionRef.isNotEmpty)
-                  _DetailRow(
-                    label: 'UTR / Ref',
-                    value: _payment.transactionRef,
-                  ),
-                if (_payment.invoiceNumber.isNotEmpty)
-                  _DetailRow(
-                    label: 'Invoice No.',
-                    value: _payment.invoiceNumber,
-                  ),
-                if (_payment.gstNumber.isNotEmpty)
-                  _DetailRow(label: 'GSTIN', value: _payment.gstNumber),
-                if (_payment.notes.isNotEmpty && !_payment.isExpense)
-                  _DetailRow(label: 'Notes', value: _payment.notes),
-              ],
-            ),
-          ),
-
-          if (_localError != null) ...[
-            const SizedBox(height: 10),
-            Text(
-              _localError!,
-              style: const TextStyle(
-                fontSize: 13,
-                color: AppColors.appleRed,
-                fontWeight: FontWeight.w500,
-              ),
-            ),
-          ],
-
-          const SizedBox(height: 16),
-
-          // Primary PDF & WhatsApp actions
-          Row(
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        // Hero Amount Banner
+        AppCard(
+          backgroundColor: c.surfaceSecondary,
+          radius: DesignRadii.tile,
+          padding: DesignSpacing.insetCard,
+          child: Row(
             children: [
-              Expanded(
-                child: IosG2Button(
-                  label: 'PDF Receipt',
-                  leadingIcon: CupertinoIcons.doc_text_fill,
-                  height: 46,
-                  isLoading: _isGeneratingPdf,
-                  onPressed: _downloadReceiptPdf,
+              Container(
+                width: 46,
+                height: 46,
+                decoration: DesignRadii.decoration(
+                  color: amountTone.background,
+                  radius: DesignRadii.chip,
+                  borderColor: amountTone.border,
+                ),
+                child: Icon(
+                  _payment.isReversed || _payment.isReversal
+                      ? CupertinoIcons.arrow_uturn_left_circle_fill
+                      : (_payment.isExpense
+                            ? CupertinoIcons.arrow_up_right_circle_fill
+                            : CupertinoIcons.arrow_down_left_circle_fill),
+                  color: amountTone.foreground,
+                  size: 24,
                 ),
               ),
-              if (!_payment.isExpense) ...[
-                const SizedBox(width: 10),
-                Expanded(
-                  child: IosG2Button(
-                    label: 'WhatsApp',
-                    variant: IosG2ButtonVariant.secondary,
-                    leadingIcon: CupertinoIcons.chat_bubble_text_fill,
-                    height: 46,
-                    onPressed: () async {
-                      HapticFeedback.lightImpact();
-                      final messenger = ScaffoldMessenger.of(context);
-                      final launched =
-                          await WhatsAppFinanceHelper.sendPaymentReceipt(
-                            payment: _payment,
-                            propertyName: widget.propertyName,
-                          );
-                      if (!launched && context.mounted) {
-                        messenger.showSnackBar(
-                          const SnackBar(
-                            content: Text(
-                              'Receipt summary copied to clipboard for WhatsApp.',
-                            ),
-                          ),
-                        );
-                      }
-                    },
-                  ),
+              const SizedBox(width: DesignSpacing.s12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      '${_payment.isExpense || _payment.isReversal ? '-' : '+'}${formatInr(_payment.amount)}',
+                      style: t.moneyTitle.copyWith(
+                        color: amountTone.foreground,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      '${_payment.paymentMode} / ${_payment.formattedDate}',
+                      style: t.caption.copyWith(color: c.textSecondary),
+                    ),
+                  ],
                 ),
-              ],
+              ),
+              const SizedBox(width: DesignSpacing.s8),
+              StatusChip(
+                status: badgeStatus,
+                label: _payment.status.toUpperCase(),
+                compact: true,
+                showDot: false,
+              ),
             ],
           ),
+        ),
 
-          // Immutable Payment Reversal Flow (NEVER hard-delete)
-          if (_payment.canReverse && _reversalResult == null)
-            PermissionGate(
-              menuKey: 'assets.payments',
-              action: PermissionActionType.edit,
-              hideWhenLocked: true,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  const SizedBox(height: 12),
-                  if (!_showReverseForm)
-                    IosG2Button(
-                      label: 'Reverse Payment (Credit Note)',
-                      variant: IosG2ButtonVariant.secondary,
-                      leadingIcon: CupertinoIcons.arrow_uturn_left_circle,
-                      height: 46,
-                      onPressed: () {
-                        HapticFeedback.selectionClick();
-                        setState(() {
-                          _showReverseForm = true;
-                          _localError = null;
-                        });
-                      },
-                    )
-                  else ...[
-                    IosG2Card(
-                      borderColor: AppColors.appleRed.withValues(alpha: 0.35),
-                      padding: const EdgeInsets.all(14),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          Row(
-                            children: [
-                              const Icon(
-                                CupertinoIcons.exclamationmark_shield_fill,
-                                size: 18,
-                                color: AppColors.appleRed,
-                              ),
-                              const SizedBox(width: 8),
-                              Expanded(
-                                child: Text(
-                                  'Immutable Credit-Note Reversal',
-                                  style: TextStyle(
-                                    fontSize: 14,
-                                    fontWeight: FontWeight.w700,
-                                    color: textPrimary,
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 10),
-                          IosG2TextField(
-                            controller: _reasonCtrl,
-                            label: 'Mandatory Reversal Reason',
-                            hintText:
-                                'e.g., Duplicate UPI entry or cheque bounce',
-                            prefixIcon: CupertinoIcons.doc_plaintext,
-                            maxLines: 2,
-                          ),
-                          const SizedBox(height: 10),
-                          IosG2TextField(
-                            controller: _refCtrl,
-                            label: 'Reference No. (Optional)',
-                            hintText: 'Bank reversal / credit note ref',
-                            prefixIcon: CupertinoIcons.number,
-                          ),
-                          const SizedBox(height: 12),
-                          Row(
-                            children: [
-                              Expanded(
-                                child: IosG2Button(
-                                  label: 'Cancel',
-                                  variant: IosG2ButtonVariant.secondary,
-                                  height: 44,
-                                  onPressed: _isReversing
-                                      ? null
-                                      : () => setState(() {
-                                          _showReverseForm = false;
-                                          _localError = null;
-                                        }),
-                                ),
-                              ),
-                              const SizedBox(width: 10),
-                              Expanded(
-                                child: IosG2Button(
-                                  label: 'Issue Credit Note',
-                                  variant: IosG2ButtonVariant.destructive,
-                                  height: 44,
-                                  isLoading: _isReversing,
-                                  onPressed: _confirmAndReverse,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ],
+        if (_loadingDetails) ...[
+          const SizedBox(height: DesignSpacing.s12),
+          const SkeletonPulseScope(child: SkeletonLoader(height: 44)),
+        ],
+
+        // Credit Note Confirmation Banner (post-reversal)
+        if (_reversalResult != null) ...[
+          const SizedBox(height: DesignSpacing.s12),
+          AppCard(
+            borderColor: c.success.border,
+            backgroundColor: c.success.background,
+            padding: const EdgeInsets.all(DesignSpacing.s16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Icon(
+                      CupertinoIcons.checkmark_seal_fill,
+                      color: c.success.foreground,
+                      size: 20,
+                    ),
+                    const SizedBox(width: DesignSpacing.s8),
+                    Expanded(
+                      child: Text(
+                        'Credit Note Issued (#${_reversalResult!.reversalPaymentId})',
+                        style: t.bodyStrong.copyWith(color: c.textPrimary),
                       ),
                     ),
                   ],
-                ],
+                ),
+                const SizedBox(height: DesignSpacing.s8),
+                Text(
+                  'Reason: ${_reversalResult!.reason}',
+                  style: t.body.copyWith(color: c.textSecondary),
+                ),
+                const SizedBox(height: DesignSpacing.s12),
+                AppButton(
+                  label: 'Download Credit Note PDF',
+                  leadingIcon: CupertinoIcons.doc_text_fill,
+                  isLoading: _isGeneratingPdf,
+                  expand: true,
+                  onPressed: _downloadCreditNotePdf,
+                ),
+              ],
+            ),
+          ),
+        ],
+
+        const SizedBox(height: DesignSpacing.s16),
+
+        // Metadata Rows
+        AppCard(
+          padding: const EdgeInsets.symmetric(
+            horizontal: DesignSpacing.s16,
+            vertical: DesignSpacing.s12,
+          ),
+          child: Column(
+            children: [
+              _DetailRow(
+                label: _payment.isExpense ? 'Description' : 'Resident',
+                value: _payment.displayTitle,
+              ),
+              if (_payment.unitLabel.isNotEmpty)
+                _DetailRow(label: 'Room / Bed', value: _payment.unitLabel),
+              _DetailRow(label: 'Category', value: _payment.category),
+              if (_payment.transactionRef.isNotEmpty)
+                _DetailRow(label: 'UTR / Ref', value: _payment.transactionRef),
+              if (_payment.invoiceNumber.isNotEmpty)
+                _DetailRow(
+                  label: 'Invoice No.',
+                  value: _payment.invoiceNumber,
+                ),
+              if (_payment.gstNumber.isNotEmpty)
+                _DetailRow(label: 'GSTIN', value: _payment.gstNumber),
+              if (_payment.notes.isNotEmpty && !_payment.isExpense)
+                _DetailRow(label: 'Notes', value: _payment.notes),
+            ],
+          ),
+        ),
+
+        if (_localError != null) ...[
+          const SizedBox(height: DesignSpacing.s12),
+          Container(
+            padding: const EdgeInsets.all(DesignSpacing.s12),
+            decoration: DesignRadii.decoration(
+              color: c.danger.background,
+              radius: DesignRadii.chip,
+              borderColor: c.danger.border,
+            ),
+            child: Text(
+              _localError!,
+              style: t.labelCompact.copyWith(color: c.danger.foreground),
+            ),
+          ),
+        ],
+
+        const SizedBox(height: DesignSpacing.s16),
+
+        // Primary PDF & WhatsApp actions
+        Row(
+          children: [
+            Expanded(
+              child: AppButton(
+                label: 'PDF Receipt',
+                leadingIcon: CupertinoIcons.doc_text_fill,
+                isLoading: _isGeneratingPdf,
+                expand: true,
+                onPressed: _downloadReceiptPdf,
               ),
             ),
-        ],
-      ),
+            if (!_payment.isExpense) ...[
+              const SizedBox(width: DesignSpacing.s12),
+              Expanded(
+                child: AppButton(
+                  label: 'WhatsApp',
+                  variant: AppButtonVariant.secondary,
+                  leadingIcon: CupertinoIcons.chat_bubble_text_fill,
+                  expand: true,
+                  onPressed: () async {
+                    final messenger = ScaffoldMessenger.of(context);
+                    final launched =
+                        await WhatsAppFinanceHelper.sendPaymentReceipt(
+                          payment: _payment,
+                          propertyName: widget.propertyName,
+                        );
+                    if (!launched && context.mounted) {
+                      messenger.showSnackBar(
+                        const SnackBar(
+                          content: Text(
+                            'Receipt summary copied to clipboard for WhatsApp.',
+                          ),
+                        ),
+                      );
+                    }
+                  },
+                ),
+              ),
+            ],
+          ],
+        ),
+
+        // Immutable Payment Reversal Flow (NEVER hard-delete)
+        if (_payment.canReverse && _reversalResult == null)
+          PermissionGate(
+            menuKey: 'assets.payments',
+            action: PermissionActionType.edit,
+            hideWhenLocked: true,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const SizedBox(height: DesignSpacing.s12),
+                if (!_showReverseForm)
+                  AppButton(
+                    label: 'Reverse Payment (Credit Note)',
+                    variant: AppButtonVariant.secondary,
+                    leadingIcon: CupertinoIcons.arrow_uturn_left_circle,
+                    expand: true,
+                    onPressed: () {
+                      setState(() {
+                        _showReverseForm = true;
+                        _localError = null;
+                      });
+                    },
+                  )
+                else ...[
+                  AppCard(
+                    borderColor: c.danger.border,
+                    padding: DesignSpacing.insetCard,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Row(
+                          children: [
+                            Icon(
+                              CupertinoIcons.exclamationmark_shield_fill,
+                              size: 18,
+                              color: c.danger.foreground,
+                            ),
+                            const SizedBox(width: DesignSpacing.s8),
+                            Expanded(
+                              child: Text(
+                                'Immutable Credit-Note Reversal',
+                                style: t.bodyStrong.copyWith(
+                                  color: c.textPrimary,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: DesignSpacing.s12),
+                        AppTextField(
+                          controller: _reasonCtrl,
+                          label: 'Mandatory Reversal Reason',
+                          hintText:
+                              'e.g., Duplicate UPI entry or cheque bounce',
+                          prefixIcon: CupertinoIcons.doc_plaintext,
+                          maxLines: 2,
+                          maxLength: FormValidators.maxNotesLength,
+                        ),
+                        const SizedBox(height: DesignSpacing.s12),
+                        AppTextField(
+                          controller: _refCtrl,
+                          label: 'Reference No. (Optional)',
+                          hintText: 'Bank reversal / credit note ref',
+                          prefixIcon: CupertinoIcons.number,
+                          maxLength: FormValidators.maxShortTextLength,
+                        ),
+                        const SizedBox(height: DesignSpacing.s12),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: AppButton(
+                                label: 'Cancel',
+                                variant: AppButtonVariant.secondary,
+                                expand: true,
+                                onPressed: _isReversing
+                                    ? null
+                                    : () => setState(() {
+                                        _showReverseForm = false;
+                                        _localError = null;
+                                      }),
+                              ),
+                            ),
+                            const SizedBox(width: DesignSpacing.s12),
+                            Expanded(
+                              child: AppButton(
+                                label: 'Issue Credit Note',
+                                variant: AppButtonVariant.destructive,
+                                isLoading: _isReversing,
+                                expand: true,
+                                onPressed: _confirmAndReverse,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+      ],
     );
   }
 }
@@ -554,68 +551,27 @@ class _DetailRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final labelColor = isDark
-        ? AppColors.darkTextSecondary
-        : AppColors.lightTextSecondary;
-    final valColor = isDark
-        ? AppColors.darkTextPrimary
-        : AppColors.lightTextPrimary;
+    final c = context.designColors;
+    final t = context.designText;
 
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 6),
+      padding: const EdgeInsets.symmetric(vertical: DesignSpacing.s4),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           SizedBox(
-            width: 106,
-            child: Text(
-              label,
-              style: TextStyle(fontSize: 13, color: labelColor),
-            ),
+            width: 108,
+            child: Text(label, style: t.body.copyWith(color: c.textSecondary)),
           ),
+          const SizedBox(width: DesignSpacing.s8),
           Expanded(
             child: Text(
               value,
               textAlign: TextAlign.right,
-              style: TextStyle(
-                fontSize: 13.5,
-                fontWeight: FontWeight.w600,
-                color: valColor,
-              ),
+              style: t.bodyStrong.copyWith(color: c.textPrimary),
             ),
           ),
         ],
-      ),
-    );
-  }
-}
-
-class _StatusBadge extends StatelessWidget {
-  final String label;
-  final Color color;
-
-  const _StatusBadge({required this.label, required this.color});
-
-  @override
-  Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-      decoration: ShapeDecoration(
-        color: color.withValues(alpha: isDark ? 0.22 : 0.12),
-        shape: SmoothRectangleBorder(
-          borderRadius: AppShapes.chipBorderRadius,
-        ),
-      ),
-      child: Text(
-        label.toUpperCase(),
-        style: TextStyle(
-          fontSize: 11,
-          fontWeight: FontWeight.w700,
-          letterSpacing: 0.3,
-          color: color,
-        ),
       ),
     );
   }

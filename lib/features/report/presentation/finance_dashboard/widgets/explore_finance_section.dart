@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
+
 import '../../../../../core/adaptive/domain/entities/adaptive_enums.dart';
-import '../../../../../core/design_system/foundation/radius/radius_tokens.dart';
-import '../../../../../core/design_system/theme/app_theme_extension.dart';
+import '../../../../../core/design/design.dart';
 import '../../../domain/entities/report_registry.dart';
 import 'finance_section.dart';
 
@@ -28,12 +28,12 @@ class ExploreFinanceSection extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = context.semanticColors;
-    final textTheme = Theme.of(context).textTheme;
+    final c = context.designColors;
+    final t = context.designText;
 
     final reports = _order
-        .where((t) {
-          if (t == ReportType.securityDepositReport) {
+        .where((type) {
+          if (type == ReportType.securityDepositReport) {
             return isHostel;
           }
           return true;
@@ -46,40 +46,42 @@ class ExploreFinanceSection extends StatelessWidget {
 
     return FinanceSection(
       title: 'Detailed Reports',
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 16),
-        decoration: BoxDecoration(
-          color: colors.surface,
-          borderRadius: AppRadius.borderLg,
-          border: Border.all(color: colors.border.withValues(alpha: 0.6)),
-        ),
+      child: AppCard(
+        padding: const EdgeInsets.symmetric(horizontal: DesignSpacing.s16),
         child: Column(
           children: [
             for (var i = 0; i < reports.length; i++) ...[
-              InkWell(
-                onTap: () => context.push(reports[i].route),
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(minHeight: 56),
-                  child: Row(
-                    children: [
-                      Icon(reports[i].icon, size: 22, color: colors.textSecondary),
-                      const SizedBox(width: 16),
-                      Expanded(
-                        child: Text(
-                          reports[i].title,
-                          style: textTheme.bodyLarge?.copyWith(
-                            color: colors.textPrimary,
-                            fontWeight: FontWeight.w500,
+              Semantics(
+                button: true,
+                label: reports[i].title,
+                child: InkWell(
+                  onTap: () => context.push(reports[i].route),
+                  hoverColor: c.interactiveHover,
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(minHeight: 56),
+                    child: Row(
+                      children: [
+                        Icon(reports[i].icon, size: 22, color: c.textSecondary),
+                        const SizedBox(width: DesignSpacing.s16),
+                        Expanded(
+                          child: Text(
+                            reports[i].title,
+                            style: t.bodyLarge.copyWith(
+                              color: c.textPrimary,
+                              fontWeight: FontWeight.w500,
+                            ),
                           ),
                         ),
-                      ),
-                      Icon(Icons.chevron_right_rounded, color: colors.textSecondary),
-                    ],
+                        Icon(
+                          Icons.chevron_right_rounded,
+                          color: c.textSecondary,
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ),
-              if (i < reports.length - 1)
-                Divider(height: 1, color: colors.border.withValues(alpha: 0.5)),
+              if (i < reports.length - 1) Divider(height: 1, color: c.divider),
             ],
           ],
         ),

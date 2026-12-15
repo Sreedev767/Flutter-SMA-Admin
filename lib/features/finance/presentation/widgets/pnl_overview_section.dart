@@ -1,13 +1,9 @@
-import 'package:figma_squircle/figma_squircle.dart';
 import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
-import '../../../../core/design_system/components/ios_g2_card.dart';
-import '../../../../core/design_system/components/ios_premium_lock_banner.dart';
-import '../../../../core/design_system/foundation/colors/app_colors.dart';
-import '../../../../core/design_system/foundation/shapes/app_shapes.dart';
+import '../../../../core/design/design.dart';
 import '../../../../core/security/permissions/permission_gate.dart';
 import '../../../rooms/presentation/widgets/bed_status_style.dart';
 import '../../application/finance_state.dart';
@@ -15,10 +11,10 @@ import '../../infrastructure/dtos/finance_dtos.dart';
 import 'payment_detail_sheet.dart';
 
 /// Section A of Unified Finance Hub:
-/// - P&L Hero `IosG2Card` (Total Collected, Pending Dues, Expenses, Net Profit
+/// - P&L Hero [AppCard] (Total Collected, Pending Dues, Expenses, Net Profit
 ///   + Cash vs. UPI/Bank breakdown) gated behind `FINANCE_FULL_PNL`
-/// - Interactive `fl_chart` Monthly Income vs. Expense bar chart with touch
-///   tooltips and subtle haptic feedback
+/// - Interactive `fl_chart` Monthly Income vs. Expense bar chart wrapped in
+///   [RepaintBoundary] (`duration: Duration.zero`) with touch tooltips
 /// - Recent Ledger Transactions list (tap opens `PaymentDetailSheet`)
 class PnlOverviewSection extends StatefulWidget {
   final FinanceState state;
@@ -39,13 +35,7 @@ class _PnlOverviewSectionState extends State<PnlOverviewSection> {
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final textPrimary = isDark
-        ? AppColors.darkTextPrimary
-        : AppColors.lightTextPrimary;
-    final textSecondary = isDark
-        ? AppColors.darkTextSecondary
-        : AppColors.lightTextSecondary;
+    final c = context.designColors;
     final summary = widget.state.effectiveSummary;
 
     return Column(
@@ -55,99 +45,51 @@ class _PnlOverviewSectionState extends State<PnlOverviewSection> {
         PermissionGate(
           capability: 'FINANCE_FULL_PNL',
           child: widget.state.pnlLock.isLocked
-              ? IosPremiumLockBanner(
-                  title: widget.state.pnlLock.errorCode == 'OWNER_ONLY_CAPABILITY'
+              ? _PnlLockedCard(
+                  title:
+                      widget.state.pnlLock.errorCode == 'OWNER_ONLY_CAPABILITY'
                       ? 'Property Owner Only'
                       : 'Premium Plan Required',
                   message: widget.state.pnlLock.message.isNotEmpty
                       ? widget.state.pnlLock.message
                       : 'Full Profit & Loss analytics require an active Premium subscription or Owner access.',
-                  errorCode: widget.state.pnlLock.errorCode.isNotEmpty
-                      ? widget.state.pnlLock.errorCode
-                      : 'PREMIUM_PLAN_REQUIRED',
-                  requiredFeature:
-                      widget.state.pnlLock.requiredFeature ?? 'FINANCE_FULL_PNL',
                 )
               : Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     _buildPnlHeroCard(context, summary),
-                    const SizedBox(height: 14),
+                    const SizedBox(height: DesignSpacing.s16),
                     _buildMonthlyChartCard(context),
                   ],
                 ),
         ),
 
-        const SizedBox(height: 20),
+        const SizedBox(height: DesignSpacing.s20),
 
         // Recent Ledger Transactions Header
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            Expanded(
-              child: Text(
-                'Recent Ledger',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontSize: 18,
-                  fontWeight: FontWeight.w700,
-                  letterSpacing: -0.4,
-                  color: textPrimary,
-                ),
-              ),
-            ),
-            if (widget.state.pendingRents.isNotEmpty)
-              CupertinoButton(
-                padding: EdgeInsets.zero,
-                minimumSize: Size.zero,
-                onPressed: () {
+        SectionHeader(
+          title: 'Recent Ledger',
+          actionLabel: widget.state.pendingRents.isNotEmpty
+              ? '${widget.state.pendingRents.length} pending dues'
+              : null,
+          onActionTap: widget.state.pendingRents.isNotEmpty
+              ? () {
                   HapticFeedback.selectionClick();
                   widget.onGoToRentDues();
-                },
-                child: Text(
-                  '${widget.state.pendingRents.length} pending dues',
-                  style: const TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w600,
-                    color: AppColors.brandRose,
-                  ),
-                ),
-              ),
-          ],
+                }
+              : null,
         ),
-        const SizedBox(height: 10),
+        const SizedBox(height: DesignSpacing.s8),
 
         if (widget.state.transactions.isEmpty)
-          IosG2Card(
-            padding: const EdgeInsets.symmetric(vertical: 28, horizontal: 20),
-            child: Column(
-              children: [
-                Icon(
-                  CupertinoIcons.doc_text_search,
-                  size: 36,
-                  color: textSecondary.withValues(alpha: 0.7),
-                ),
-                const SizedBox(height: 10),
-                Text(
-                  'No ledger transactions yet',
-                  style: TextStyle(
-                    fontSize: 15,
-                    fontWeight: FontWeight.w600,
-                    color: textPrimary,
-                  ),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  'Collect rent or log expenses to build your live immutable ledger.',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(fontSize: 13, color: textSecondary),
-                ),
-              ],
-            ),
+          const EmptyState(
+            icon: CupertinoIcons.doc_text_search,
+            title: 'No ledger transactions yet',
+            message:
+                'Collect rent or log expenses to build your live immutable ledger.',
           )
         else
-          IosG2Card(
+          AppCard(
             padding: EdgeInsets.zero,
             child: Column(
               children: [
@@ -164,13 +106,7 @@ class _PnlOverviewSectionState extends State<PnlOverviewSection> {
                     },
                   ),
                   if (i < widget.state.transactions.length - 1)
-                    Divider(
-                      height: 1,
-                      indent: 64,
-                      color: isDark
-                          ? AppColors.darkSeparator
-                          : AppColors.lightGroupedSeparator,
-                    ),
+                    Divider(height: 1, indent: 68, color: c.divider),
                 ],
               ],
             ),
@@ -180,34 +116,27 @@ class _PnlOverviewSectionState extends State<PnlOverviewSection> {
   }
 
   Widget _buildPnlHeroCard(BuildContext context, FinanceSummaryDto summary) {
+    final c = context.designColors;
+    final t = context.designText;
     final isPositiveProfit = summary.netProfit >= 0;
     final cashPct = (summary.cashRatio * 100).round();
     final digitalPct = summary.modeTotal > 0 ? (100 - cashPct) : 0;
 
-    return IosG2Card(
-      padding: const EdgeInsets.all(20),
+    return AppCard(
+      padding: const EdgeInsets.all(DesignSpacing.s20),
       elevated: true,
-      borderColor: AppColors.brandRose.withValues(alpha: 0.35),
-      gradient: const LinearGradient(
-        begin: Alignment.topLeft,
-        end: Alignment.bottomRight,
-        colors: [
-          Color(0xFF1E2235),
-          Color(0xFF2B1C2E),
-          Color(0xFF421C30),
-        ],
-      ),
+      borderColor: c.brandBorder,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
-              const Icon(
+              Icon(
                 CupertinoIcons.chart_bar_alt_fill,
                 size: 16,
-                color: Color(0xFFFFB5C7),
+                color: c.brandText,
               ),
-              const SizedBox(width: 6),
+              const SizedBox(width: DesignSpacing.s8),
               Expanded(
                 child: Text(
                   summary.periodLabel.isNotEmpty
@@ -215,65 +144,33 @@ class _PnlOverviewSectionState extends State<PnlOverviewSection> {
                       : 'MONTHLY PROFIT & LOSS',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    fontSize: 11.5,
+                  style: t.caption.copyWith(
                     fontWeight: FontWeight.w700,
                     letterSpacing: 0.6,
-                    color: Color(0xFFFFD6E0),
+                    color: c.textSecondary,
                   ),
                 ),
               ),
-              const SizedBox(width: 8),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
-                decoration: ShapeDecoration(
-                  color: (isPositiveProfit
-                          ? AppColors.appleGreen
-                          : AppColors.appleRed)
-                      .withValues(alpha: 0.22),
-                  shape: SmoothRectangleBorder(
-                    borderRadius: AppShapes.chipBorderRadius,
-                  ),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(
-                      isPositiveProfit
-                          ? CupertinoIcons.arrow_up_right
-                          : CupertinoIcons.arrow_down_right,
-                      size: 12,
-                      color: isPositiveProfit
-                          ? const Color(0xFF7BF1A8)
-                          : const Color(0xFFFF8A8A),
-                    ),
-                    const SizedBox(width: 4),
-                    Text(
-                      isPositiveProfit ? 'Profitable' : 'Deficit',
-                      style: TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w700,
-                        color: isPositiveProfit
-                            ? const Color(0xFF7BF1A8)
-                            : const Color(0xFFFF8A8A),
-                      ),
-                    ),
-                  ],
-                ),
+              const SizedBox(width: DesignSpacing.s8),
+              StatusChip(
+                status: isPositiveProfit
+                    ? DormInStatus.paid
+                    : DormInStatus.overdue,
+                icon: isPositiveProfit
+                    ? CupertinoIcons.arrow_up_right
+                    : CupertinoIcons.arrow_down_right,
+                label: isPositiveProfit ? 'Profitable' : 'Deficit',
+                compact: true,
               ),
             ],
           ),
-          const SizedBox(height: 10),
-          Text(
-            formatInr(summary.netProfit),
-            style: const TextStyle(
-              fontSize: 32,
-              fontWeight: FontWeight.w800,
-              letterSpacing: -1.0,
-              color: Colors.white,
-            ),
+          const SizedBox(height: DesignSpacing.s8),
+          AmountText(
+            amount: summary.netProfit,
+            size: AmountTextSize.display,
+            color: c.textPrimary,
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: DesignSpacing.s16),
 
           // 3 Compact KPI Metrics
           Row(
@@ -281,33 +178,33 @@ class _PnlOverviewSectionState extends State<PnlOverviewSection> {
               Expanded(
                 child: _HeroMiniStat(
                   label: 'Collected',
-                  value: formatInr(summary.totalCollected),
+                  amount: summary.totalCollected,
                   icon: CupertinoIcons.arrow_down_left_circle_fill,
-                  accent: const Color(0xFF7BF1A8),
+                  tone: c.statusPaid,
                 ),
               ),
-              const SizedBox(width: 8),
+              const SizedBox(width: DesignSpacing.s8),
               Expanded(
                 child: _HeroMiniStat(
                   label: 'Pending Dues',
-                  value: formatInr(summary.pendingDues),
+                  amount: summary.pendingDues,
                   icon: CupertinoIcons.clock_fill,
-                  accent: const Color(0xFFFFD166),
+                  tone: c.statusDue,
                 ),
               ),
-              const SizedBox(width: 8),
+              const SizedBox(width: DesignSpacing.s8),
               Expanded(
                 child: _HeroMiniStat(
                   label: 'Expenses',
-                  value: formatInr(summary.totalExpenses),
+                  amount: summary.totalExpenses,
                   icon: CupertinoIcons.arrow_up_right_circle_fill,
-                  accent: const Color(0xFFFF8FA3),
+                  tone: c.danger,
                 ),
               ),
             ],
           ),
 
-          const SizedBox(height: 16),
+          const SizedBox(height: DesignSpacing.s16),
 
           // Cash vs UPI/Bank Breakdown Bar
           Row(
@@ -317,44 +214,46 @@ class _PnlOverviewSectionState extends State<PnlOverviewSection> {
                   'UPI / Bank: ${formatInr(summary.digitalTotal)} ($digitalPct%)',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    fontSize: 11.5,
-                    fontWeight: FontWeight.w600,
-                    color: Color(0xFFE5E5EA),
-                  ),
+                  style: t.caption
+                      .copyWith(
+                        fontWeight: FontWeight.w600,
+                        color: c.textPrimary,
+                      )
+                      .tabular,
                 ),
               ),
-              const SizedBox(width: 8),
+              const SizedBox(width: DesignSpacing.s8),
               Flexible(
                 child: Text(
                   'Cash: ${formatInr(summary.cashTotal)} ($cashPct%)',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   textAlign: TextAlign.right,
-                  style: const TextStyle(
-                    fontSize: 11.5,
-                    fontWeight: FontWeight.w600,
-                    color: Color(0xFFC7C7CC),
-                  ),
+                  style: t.caption
+                      .copyWith(
+                        fontWeight: FontWeight.w600,
+                        color: c.textSecondary,
+                      )
+                      .tabular,
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 6),
+          const SizedBox(height: DesignSpacing.s8),
           ClipRRect(
             borderRadius: BorderRadius.circular(6),
             child: SizedBox(
-              height: 7,
+              height: 8,
               child: Row(
                 children: [
                   Expanded(
                     flex: summary.modeTotal > 0 ? digitalPct.clamp(1, 99) : 50,
-                    child: Container(color: const Color(0xFF64D2FF)),
+                    child: Container(color: c.info.accent),
                   ),
                   const SizedBox(width: 2),
                   Expanded(
                     flex: summary.modeTotal > 0 ? cashPct.clamp(1, 99) : 50,
-                    child: Container(color: const Color(0xFFFFD166)),
+                    child: Container(color: c.statusDue.accent),
                   ),
                 ],
               ),
@@ -366,13 +265,8 @@ class _PnlOverviewSectionState extends State<PnlOverviewSection> {
   }
 
   Widget _buildMonthlyChartCard(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final textPrimary = isDark
-        ? AppColors.darkTextPrimary
-        : AppColors.lightTextPrimary;
-    final textSecondary = isDark
-        ? AppColors.darkTextSecondary
-        : AppColors.lightTextSecondary;
+    final c = context.designColors;
+    final t = context.designText;
     final points = widget.state.monthlyProfitLoss;
 
     final maxVal = points.fold<double>(0.0, (best, p) {
@@ -381,8 +275,8 @@ class _PnlOverviewSectionState extends State<PnlOverviewSection> {
     });
     final chartMaxY = maxVal > 0 ? maxVal * 1.2 : 10000.0;
 
-    return IosG2Card(
-      padding: const EdgeInsets.all(16),
+    return AppCard(
+      padding: DesignSpacing.insetCard,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -394,11 +288,9 @@ class _PnlOverviewSectionState extends State<PnlOverviewSection> {
                   children: [
                     Text(
                       'Income vs. Expense',
-                      style: TextStyle(
-                        fontSize: 16,
+                      style: t.titleSmall.copyWith(
+                        color: c.textPrimary,
                         fontWeight: FontWeight.w700,
-                        letterSpacing: -0.3,
-                        color: textPrimary,
                       ),
                     ),
                     const SizedBox(height: 2),
@@ -409,163 +301,164 @@ class _PnlOverviewSectionState extends State<PnlOverviewSection> {
                                 'In ${formatInr(points[_touchedGroupIndex].income)} / '
                                 'Out ${formatInr(points[_touchedGroupIndex].expense)}'
                           : 'Tap any month bar to inspect cashflow',
-                      style: TextStyle(fontSize: 12.5, color: textSecondary),
+                      style: t.caption
+                          .copyWith(color: c.textSecondary)
+                          .tabular,
                     ),
                   ],
                 ),
               ),
-              _LegendDot(color: AppColors.appleGreen, label: 'In'),
-              const SizedBox(width: 10),
-              _LegendDot(color: AppColors.brandRose, label: 'Out'),
+              _LegendDot(color: c.statusPaid.accent, label: 'In'),
+              const SizedBox(width: DesignSpacing.s12),
+              _LegendDot(color: c.brandPrimary, label: 'Out'),
             ],
           ),
-          const SizedBox(height: 18),
+          const SizedBox(height: DesignSpacing.s16),
           if (points.isEmpty)
             Padding(
-              padding: const EdgeInsets.symmetric(vertical: 28),
+              padding: const EdgeInsets.symmetric(vertical: DesignSpacing.s24),
               child: Center(
                 child: Text(
                   'Monthly trend will appear once payments are posted.',
-                  style: TextStyle(fontSize: 13, color: textSecondary),
+                  style: t.body.copyWith(color: c.textSecondary),
                 ),
               ),
             )
           else
-            SizedBox(
-              height: 185,
-              child: BarChart(
-                BarChartData(
-                  maxY: chartMaxY,
-                  minY: 0,
-                  gridData: FlGridData(
-                    show: true,
-                    drawVerticalLine: false,
-                    horizontalInterval: chartMaxY / 4,
-                    getDrawingHorizontalLine: (_) => FlLine(
-                      color: isDark
-                          ? AppColors.darkSeparator
-                          : AppColors.lightGroupedSeparator,
-                      strokeWidth: 0.75,
+            RepaintBoundary(
+              child: SizedBox(
+                height: 185,
+                child: BarChart(
+                  duration: Duration.zero,
+                  BarChartData(
+                    maxY: chartMaxY,
+                    minY: 0,
+                    gridData: FlGridData(
+                      show: true,
+                      drawVerticalLine: false,
+                      horizontalInterval: chartMaxY / 4,
+                      getDrawingHorizontalLine: (_) =>
+                          FlLine(color: c.divider, strokeWidth: 0.75),
                     ),
-                  ),
-                  borderData: FlBorderData(show: false),
-                  titlesData: FlTitlesData(
-                    topTitles: const AxisTitles(
-                      sideTitles: SideTitles(showTitles: false),
-                    ),
-                    rightTitles: const AxisTitles(
-                      sideTitles: SideTitles(showTitles: false),
-                    ),
-                    leftTitles: AxisTitles(
-                      sideTitles: SideTitles(
-                        showTitles: true,
-                        reservedSize: 44,
-                        getTitlesWidget: (val, _) {
-                          if (val <= 0) return const SizedBox.shrink();
-                          final k = val >= 1000
-                              ? '${(val / 1000).toStringAsFixed(0)}k'
-                              : val.toStringAsFixed(0);
-                          return Text(
-                            k,
-                            style: TextStyle(
-                              fontSize: 10.5,
-                              color: textSecondary,
-                            ),
-                          );
-                        },
+                    borderData: FlBorderData(show: false),
+                    titlesData: FlTitlesData(
+                      topTitles: const AxisTitles(
+                        sideTitles: SideTitles(showTitles: false),
                       ),
-                    ),
-                    bottomTitles: AxisTitles(
-                      sideTitles: SideTitles(
-                        showTitles: true,
-                        reservedSize: 26,
-                        getTitlesWidget: (val, _) {
-                          final idx = val.toInt();
-                          if (idx < 0 || idx >= points.length) {
-                            return const SizedBox.shrink();
-                          }
-                          final selected = idx == _touchedGroupIndex;
-                          return Padding(
-                            padding: const EdgeInsets.only(top: 6),
-                            child: Text(
-                              points[idx].monthLabel,
-                              style: TextStyle(
-                                fontSize: 11,
-                                fontWeight: selected
-                                    ? FontWeight.w700
-                                    : FontWeight.w500,
-                                color: selected
-                                    ? AppColors.brandRose
-                                    : textSecondary,
+                      rightTitles: const AxisTitles(
+                        sideTitles: SideTitles(showTitles: false),
+                      ),
+                      leftTitles: AxisTitles(
+                        sideTitles: SideTitles(
+                          showTitles: true,
+                          reservedSize: 44,
+                          getTitlesWidget: (val, _) {
+                            if (val <= 0) return const SizedBox.shrink();
+                            final k = val >= 1000
+                                ? '${(val / 1000).toStringAsFixed(0)}k'
+                                : val.toStringAsFixed(0);
+                            return Text(
+                              k,
+                              style: t.caption
+                                  .copyWith(
+                                    fontSize: 11,
+                                    color: c.textSecondary,
+                                  )
+                                  .tabular,
+                            );
+                          },
+                        ),
+                      ),
+                      bottomTitles: AxisTitles(
+                        sideTitles: SideTitles(
+                          showTitles: true,
+                          reservedSize: 28,
+                          getTitlesWidget: (val, _) {
+                            final idx = val.toInt();
+                            if (idx < 0 || idx >= points.length) {
+                              return const SizedBox.shrink();
+                            }
+                            final selected = idx == _touchedGroupIndex;
+                            return Padding(
+                              padding: const EdgeInsets.only(top: 6),
+                              child: Text(
+                                points[idx].monthLabel,
+                                style: t.caption.copyWith(
+                                  fontWeight: selected
+                                      ? FontWeight.w700
+                                      : FontWeight.w500,
+                                  color: selected
+                                      ? c.brandText
+                                      : c.textSecondary,
+                                ),
                               ),
-                            ),
+                            );
+                          },
+                        ),
+                      ),
+                    ),
+                    barTouchData: BarTouchData(
+                      enabled: true,
+                      touchCallback: (event, response) {
+                        if (!event.isInterestedForInteractions ||
+                            response == null ||
+                            response.spot == null) {
+                          return;
+                        }
+                        final newIdx = response.spot!.touchedBarGroupIndex;
+                        if (newIdx != _touchedGroupIndex) {
+                          HapticFeedback.selectionClick();
+                          setState(() => _touchedGroupIndex = newIdx);
+                        }
+                      },
+                      touchTooltipData: BarTouchTooltipData(
+                        getTooltipColor: (_) => c.surfaceInverse,
+                        tooltipBorderRadius: BorderRadius.circular(10),
+                        getTooltipItem: (group, groupIndex, rod, rodIndex) {
+                          final pt = points[group.x];
+                          final label = rodIndex == 0 ? 'Income' : 'Expense';
+                          return BarTooltipItem(
+                            '${pt.monthLabel} $label\n${formatInr(rod.toY)}',
+                            t.caption
+                                .copyWith(
+                                  color: c.textInverse,
+                                  fontWeight: FontWeight.w600,
+                                )
+                                .tabular,
                           );
                         },
                       ),
                     ),
-                  ),
-                  barTouchData: BarTouchData(
-                    enabled: true,
-                    touchCallback: (event, response) {
-                      if (!event.isInterestedForInteractions ||
-                          response == null ||
-                          response.spot == null) {
-                        return;
-                      }
-                      final newIdx = response.spot!.touchedBarGroupIndex;
-                      if (newIdx != _touchedGroupIndex) {
-                        HapticFeedback.selectionClick();
-                        setState(() => _touchedGroupIndex = newIdx);
-                      }
-                    },
-                    touchTooltipData: BarTouchTooltipData(
-                      getTooltipColor: (_) => isDark
-                          ? AppColors.darkElevatedSurface
-                          : const Color(0xFF1C1C1E),
-                      tooltipBorderRadius: BorderRadius.circular(10),
-                      getTooltipItem: (group, groupIndex, rod, rodIndex) {
-                        final pt = points[group.x];
-                        final label = rodIndex == 0 ? 'Income' : 'Expense';
-                        return BarTooltipItem(
-                          '${pt.monthLabel} $label\n${formatInr(rod.toY)}',
-                          const TextStyle(
-                            color: Colors.white,
-                            fontSize: 11.5,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        );
-                      },
-                    ),
-                  ),
-                  barGroups: [
-                    for (int i = 0; i < points.length; i++)
-                      BarChartGroupData(
-                        x: i,
-                        barsSpace: 4,
-                        barRods: [
-                          BarChartRodData(
-                            toY: points[i].income,
-                            width: 10,
-                            borderRadius: const BorderRadius.vertical(
-                              top: Radius.circular(4),
+                    barGroups: [
+                      for (int i = 0; i < points.length; i++)
+                        BarChartGroupData(
+                          x: i,
+                          barsSpace: 4,
+                          barRods: [
+                            BarChartRodData(
+                              toY: points[i].income,
+                              width: 10,
+                              borderRadius: const BorderRadius.vertical(
+                                top: Radius.circular(4),
+                              ),
+                              color: i == _touchedGroupIndex
+                                  ? c.statusPaid.accent
+                                  : c.statusPaid.accent.withValues(alpha: 0.8),
                             ),
-                            color: i == _touchedGroupIndex
-                                ? const Color(0xFF28CD41)
-                                : AppColors.appleGreen.withValues(alpha: 0.85),
-                          ),
-                          BarChartRodData(
-                            toY: points[i].expense,
-                            width: 10,
-                            borderRadius: const BorderRadius.vertical(
-                              top: Radius.circular(4),
+                            BarChartRodData(
+                              toY: points[i].expense,
+                              width: 10,
+                              borderRadius: const BorderRadius.vertical(
+                                top: Radius.circular(4),
+                              ),
+                              color: i == _touchedGroupIndex
+                                  ? c.brandPrimary
+                                  : c.brandPrimary.withValues(alpha: 0.78),
                             ),
-                            color: i == _touchedGroupIndex
-                                ? AppColors.brandRose
-                                : AppColors.brandRose.withValues(alpha: 0.78),
-                          ),
-                        ],
-                      ),
-                  ],
+                          ],
+                        ),
+                    ],
+                  ),
                 ),
               ),
             ),
@@ -575,60 +468,109 @@ class _PnlOverviewSectionState extends State<PnlOverviewSection> {
   }
 }
 
+class _PnlLockedCard extends StatelessWidget {
+  final String title;
+  final String message;
+
+  const _PnlLockedCard({required this.title, required this.message});
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.designColors;
+    final t = context.designText;
+    return AppCard(
+      borderColor: c.brandBorder,
+      backgroundColor: c.brandContainer,
+      padding: DesignSpacing.insetCard,
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            width: 44,
+            height: 44,
+            decoration: DesignRadii.decoration(
+              color: c.surface,
+              radius: DesignRadii.chip,
+              borderColor: c.brandBorder,
+            ),
+            child: Icon(
+              CupertinoIcons.lock_shield_fill,
+              color: c.brandText,
+              size: 20,
+            ),
+          ),
+          const SizedBox(width: DesignSpacing.s12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  style: t.titleSmall.copyWith(
+                    color: c.textPrimary,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                const SizedBox(height: DesignSpacing.s4),
+                Text(message, style: t.body.copyWith(color: c.textSecondary)),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 class _HeroMiniStat extends StatelessWidget {
   final String label;
-  final String value;
+  final double amount;
   final IconData icon;
-  final Color accent;
+  final DesignStatusToken tone;
 
   const _HeroMiniStat({
     required this.label,
-    required this.value,
+    required this.amount,
     required this.icon,
-    required this.accent,
+    required this.tone,
   });
 
   @override
   Widget build(BuildContext context) {
+    final c = context.designColors;
+    final t = context.designText;
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
-      decoration: ShapeDecoration(
-        color: Colors.white.withValues(alpha: 0.08),
-        shape: SmoothRectangleBorder(
-          borderRadius: AppShapes.smoothRadius(14),
-        ),
+      padding: const EdgeInsets.symmetric(
+        horizontal: DesignSpacing.s8,
+        vertical: DesignSpacing.s12,
+      ),
+      decoration: DesignRadii.decoration(
+        color: c.surfaceSecondary,
+        radius: DesignRadii.tile,
+        borderColor: c.divider,
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
-              Icon(icon, size: 13, color: accent),
-              const SizedBox(width: 4),
+              Icon(icon, size: 13, color: tone.foreground),
+              const SizedBox(width: DesignSpacing.s4),
               Expanded(
                 child: Text(
                   label,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w500,
-                    color: Color(0xFFD1D1D6),
-                  ),
+                  style: t.caption.copyWith(color: c.textSecondary),
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 5),
-          Text(
-            value,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: const TextStyle(
-              fontSize: 13.5,
-              fontWeight: FontWeight.w700,
-              color: Colors.white,
-            ),
+          const SizedBox(height: DesignSpacing.s4),
+          AmountText(
+            amount: amount,
+            size: AmountTextSize.caption,
+            color: c.textPrimary,
           ),
         ],
       ),
@@ -644,7 +586,8 @@ class _LegendDot extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final c = context.designColors;
+    final t = context.designText;
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -653,15 +596,12 @@ class _LegendDot extends StatelessWidget {
           height: 8,
           decoration: BoxDecoration(color: color, shape: BoxShape.circle),
         ),
-        const SizedBox(width: 4),
+        const SizedBox(width: DesignSpacing.s4),
         Text(
           label,
-          style: TextStyle(
-            fontSize: 11.5,
+          style: t.caption.copyWith(
             fontWeight: FontWeight.w600,
-            color: isDark
-                ? AppColors.darkTextSecondary
-                : AppColors.lightTextSecondary,
+            color: c.textSecondary,
           ),
         ),
       ],
@@ -677,111 +617,115 @@ class _LedgerTransactionTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final textPrimary = isDark
-        ? AppColors.darkTextPrimary
-        : AppColors.lightTextPrimary;
-    final textSecondary = isDark
-        ? AppColors.darkTextSecondary
-        : AppColors.lightTextSecondary;
+    final c = context.designColors;
+    final t = context.designText;
 
-    final Color accent;
+    final DesignStatusToken tone;
     final IconData icon;
     if (item.isReversed || item.isReversal) {
-      accent = AppColors.appleRed;
+      tone = c.danger;
       icon = CupertinoIcons.arrow_uturn_left_circle_fill;
     } else if (item.isExpense) {
-      accent = AppColors.appleOrange;
+      tone = c.warning;
       icon = CupertinoIcons.arrow_up_right_circle_fill;
     } else {
-      accent = AppColors.appleGreen;
+      tone = c.statusPaid;
       icon = CupertinoIcons.arrow_down_left_circle_fill;
     }
 
-    return InkWell(
-      onTap: onTap,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
-        child: Row(
-          children: [
-            Container(
-              width: 40,
-              height: 40,
-              decoration: ShapeDecoration(
-                color: accent.withValues(alpha: isDark ? 0.18 : 0.11),
-                shape: SmoothRectangleBorder(
-                  borderRadius: AppShapes.chipBorderRadius,
-                ),
-              ),
-              child: Icon(icon, size: 20, color: accent),
+    return Semantics(
+      button: true,
+      label: '${item.displayTitle}, ${formatInr(item.amount)}',
+      child: InkWell(
+        onTap: onTap,
+        hoverColor: c.interactiveHover,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(
+            minHeight: DesignSpacing.minTouchTarget,
+          ),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(
+              horizontal: DesignSpacing.s16,
+              vertical: DesignSpacing.s12,
             ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    item.displayTitle,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w600,
-                      color: textPrimary,
-                      decoration: item.isReversed
-                          ? TextDecoration.lineThrough
-                          : null,
-                    ),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    [
-                      item.category,
-                      item.paymentMode,
-                      if (item.unitLabel.isNotEmpty) item.unitLabel,
-                      item.formattedDate,
-                    ].join(' / '),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(fontSize: 12.5, color: textSecondary),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(width: 10),
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.end,
+            child: Row(
               children: [
-                Text(
-                  '${item.isExpense || item.isReversal ? '-' : '+'}${formatInr(item.amount)}',
-                  style: TextStyle(
-                    fontSize: 15,
-                    fontWeight: FontWeight.w700,
-                    color: accent,
+                Container(
+                  width: 40,
+                  height: 40,
+                  decoration: DesignRadii.decoration(
+                    color: tone.background,
+                    radius: DesignRadii.chip,
+                    borderColor: tone.border,
+                  ),
+                  child: Icon(icon, size: 20, color: tone.foreground),
+                ),
+                const SizedBox(width: DesignSpacing.s12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        item.displayTitle,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: t.bodyStrong.copyWith(
+                          color: c.textPrimary,
+                          decoration: item.isReversed
+                              ? TextDecoration.lineThrough
+                              : null,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        [
+                          item.category,
+                          item.paymentMode,
+                          if (item.unitLabel.isNotEmpty) item.unitLabel,
+                          item.formattedDate,
+                        ].join(' / '),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: t.caption.copyWith(color: c.textSecondary),
+                      ),
+                    ],
                   ),
                 ),
-                const SizedBox(height: 2),
-                Text(
-                  item.isReversed
-                      ? 'REVERSED'
-                      : (item.isReversal ? 'CREDIT NOTE' : item.receiptNumber),
-                  style: TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w600,
-                    color: item.isReversed || item.isReversal
-                        ? AppColors.appleRed
-                        : textSecondary,
-                  ),
+                const SizedBox(width: DesignSpacing.s12),
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    Text(
+                      '${item.isExpense || item.isReversal ? '-' : '+'}${formatInr(item.amount)}',
+                      style: t.moneyBody.copyWith(color: tone.foreground),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      item.isReversed
+                          ? 'REVERSED'
+                          : (item.isReversal
+                                ? 'CREDIT NOTE'
+                                : item.receiptNumber),
+                      style: t.caption
+                          .copyWith(
+                            fontWeight: FontWeight.w600,
+                            color: item.isReversed || item.isReversal
+                                ? c.danger.foreground
+                                : c.textSecondary,
+                          )
+                          .tabular,
+                    ),
+                  ],
+                ),
+                const SizedBox(width: DesignSpacing.s4),
+                Icon(
+                  CupertinoIcons.chevron_forward,
+                  size: 16,
+                  color: c.textTertiary,
                 ),
               ],
             ),
-            const SizedBox(width: 4),
-            Icon(
-              CupertinoIcons.chevron_forward,
-              size: 15,
-              color: textSecondary.withValues(alpha: 0.6),
-            ),
-          ],
+          ),
         ),
       ),
     );

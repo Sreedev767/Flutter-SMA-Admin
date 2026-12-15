@@ -1,7 +1,8 @@
 import 'package:flutter/material.dart';
-import '../../../../core/design_system/components/states/app_states.dart';
 
-/// Legacy ReportErrorState adapter delegating to AppErrorState.
+import '../../../../core/design/design.dart';
+
+/// Canonical Error State wrapper for Report screens.
 class ReportErrorState extends StatelessWidget {
   final String errorMessage;
   final VoidCallback? onRetry;
@@ -14,8 +15,10 @@ class ReportErrorState extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return AppErrorState(
-      errorMessage: errorMessage,
+    return ErrorState(
+      title: 'Could not load report',
+      message: errorMessage,
+      retryLabel: 'Try Again',
       onRetry: onRetry,
     );
   }

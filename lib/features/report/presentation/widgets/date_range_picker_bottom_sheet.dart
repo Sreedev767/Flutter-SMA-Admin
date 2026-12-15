@@ -1,12 +1,8 @@
-import 'package:figma_squircle/figma_squircle.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
-import '../../../../core/design_system/components/ios_g2_bottom_sheet.dart';
-import '../../../../core/design_system/components/ios_g2_button.dart';
-import '../../../../core/design_system/foundation/colors/app_colors.dart';
-import '../../../../core/design_system/foundation/shapes/app_shapes.dart';
+import '../../../../core/design/design.dart';
 import '../../domain/filters/report_filter.dart';
 
 class DateRangePickerBottomSheet extends StatefulWidget {
@@ -26,11 +22,11 @@ class DateRangePickerBottomSheet extends StatefulWidget {
     required Function(DateTime? from, DateTime? to, DateRangePreset preset)
     onConfirm,
   }) {
-    return showIosG2BottomSheet<void>(
+    return showDesignBottomSheet<void>(
       context: context,
       title: 'Select date range',
       subtitle: 'Choose start and end dates not more than 366 days apart',
-      builder: (_) => DateRangePickerBottomSheet(
+      bodyBuilder: (_) => DateRangePickerBottomSheet(
         initialFilter: initialFilter,
         onConfirm: onConfirm,
       ),
@@ -155,7 +151,7 @@ class _DateRangePickerBottomSheetState
   }
 
   Future<void> _selectDate(bool isFrom) async {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final c = context.designColors;
     final picked = await showDatePicker(
       context: context,
       useRootNavigator: true,
@@ -165,18 +161,18 @@ class _DateRangePickerBottomSheetState
       builder: (context, child) {
         return Theme(
           data: Theme.of(context).copyWith(
-            colorScheme: isDark
-                ? const ColorScheme.dark(
-                    primary: AppColors.brandRose,
-                    onPrimary: Colors.white,
-                    surface: AppColors.darkSurface,
-                    onSurface: AppColors.darkTextPrimary,
+            colorScheme: c.isDark
+                ? ColorScheme.dark(
+                    primary: c.brandPrimary,
+                    onPrimary: c.onBrand,
+                    surface: c.surface,
+                    onSurface: c.textPrimary,
                   )
-                : const ColorScheme.light(
-                    primary: AppColors.brandRose,
-                    onPrimary: Colors.white,
-                    surface: AppColors.lightSurface,
-                    onSurface: AppColors.lightTextPrimary,
+                : ColorScheme.light(
+                    primary: c.brandPrimary,
+                    onPrimary: c.onBrand,
+                    surface: c.surface,
+                    onSurface: c.textPrimary,
                   ),
           ),
           child: child!,
@@ -198,172 +194,180 @@ class _DateRangePickerBottomSheetState
 
   @override
   Widget build(BuildContext context) {
-    return SingleChildScrollView(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          _buildPresetRadioTile(DateRangePreset.currentMonth, 'Current month'),
-          _buildPresetRadioTile(DateRangePreset.last3Months, 'Last 3 months'),
-          _buildPresetRadioTile(
-            DateRangePreset.lastFinancialYear,
-            'Last financial year',
-          ),
-          _buildPresetRadioTile(DateRangePreset.custom, 'Custom'),
-          const SizedBox(height: 16),
-          Row(
-            children: [
-              Expanded(
-                child: _buildDateField(
-                  'From',
-                  _fromDate,
-                  () => _selectDate(true),
-                ),
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _buildPresetRadioTile(DateRangePreset.currentMonth, 'Current month'),
+        _buildPresetRadioTile(DateRangePreset.last3Months, 'Last 3 months'),
+        _buildPresetRadioTile(
+          DateRangePreset.lastFinancialYear,
+          'Last financial year',
+        ),
+        _buildPresetRadioTile(DateRangePreset.custom, 'Custom'),
+        const SizedBox(height: DesignSpacing.s16),
+        Row(
+          children: [
+            Expanded(
+              child: _buildDateField(
+                'From',
+                _fromDate,
+                () => _selectDate(true),
               ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: _buildDateField('To', _toDate, () => _selectDate(false)),
-              ),
-            ],
-          ),
-          const SizedBox(height: 20),
-          IosG2Button(
-            label: 'Confirm',
-            leadingIcon: CupertinoIcons.checkmark_circle_fill,
-            onPressed: () {
-              HapticFeedback.lightImpact();
-              if (_selectedPreset != DateRangePreset.custom) {
-                _applyPresetDates(_selectedPreset);
-              }
-              widget.onConfirm(_fromDate, _toDate, _selectedPreset);
-              Navigator.of(context).pop();
-            },
-          ),
-        ],
-      ),
+            ),
+            const SizedBox(width: DesignSpacing.s12),
+            Expanded(
+              child: _buildDateField('To', _toDate, () => _selectDate(false)),
+            ),
+          ],
+        ),
+        const SizedBox(height: DesignSpacing.s20),
+        AppButton(
+          label: 'Confirm',
+          leadingIcon: CupertinoIcons.checkmark_circle_fill,
+          expand: true,
+          onPressed: () {
+            if (_selectedPreset != DateRangePreset.custom) {
+              _applyPresetDates(_selectedPreset);
+            }
+            widget.onConfirm(_fromDate, _toDate, _selectedPreset);
+            Navigator.of(context).pop();
+          },
+        ),
+      ],
     );
   }
 
   Widget _buildPresetRadioTile(DateRangePreset preset, String title) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final textPrimary = isDark
-        ? AppColors.darkTextPrimary
-        : AppColors.lightTextPrimary;
-    final textSecondary = isDark
-        ? AppColors.darkTextSecondary
-        : AppColors.lightTextSecondary;
+    final c = context.designColors;
+    final t = context.designText;
     final isSelected = _selectedPreset == preset;
     final subtitle = _getPresetSubtitle(preset);
 
-    return InkWell(
-      onTap: () {
-        HapticFeedback.selectionClick();
-        setState(() {
-          _selectedPreset = preset;
-          if (preset != DateRangePreset.custom) {
-            _applyPresetDates(preset);
-          }
-        });
-      },
-      borderRadius: BorderRadius.circular(12),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 4),
-        child: Row(
-          children: [
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    title,
-                    style: TextStyle(
-                      color: textPrimary,
-                      fontSize: 15,
-                      fontWeight: isSelected
-                          ? FontWeight.w700
-                          : FontWeight.w500,
-                    ),
+    return Semantics(
+      button: true,
+      selected: isSelected,
+      label: title,
+      child: InkWell(
+        onTap: () {
+          HapticFeedback.selectionClick();
+          setState(() {
+            _selectedPreset = preset;
+            if (preset != DateRangePreset.custom) {
+              _applyPresetDates(preset);
+            }
+          });
+        },
+        borderRadius: DesignRadii.chipBorderRadius,
+        hoverColor: c.interactiveHover,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(
+            minHeight: DesignSpacing.minTouchTarget,
+          ),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(
+              vertical: DesignSpacing.s8,
+              horizontal: DesignSpacing.s4,
+            ),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        title,
+                        style: (isSelected ? t.bodyStrong : t.body).copyWith(
+                          color: c.textPrimary,
+                        ),
+                      ),
+                      if (subtitle.isNotEmpty) ...[
+                        const SizedBox(height: 2),
+                        Text(
+                          subtitle,
+                          style: t.caption
+                              .copyWith(color: c.textSecondary)
+                              .tabular,
+                        ),
+                      ],
+                    ],
                   ),
-                  if (subtitle.isNotEmpty) ...[
-                    const SizedBox(height: 2),
-                    Text(
-                      subtitle,
-                      style: TextStyle(color: textSecondary, fontSize: 12),
-                    ),
-                  ],
-                ],
-              ),
+                ),
+                Icon(
+                  isSelected
+                      ? CupertinoIcons.checkmark_circle_fill
+                      : CupertinoIcons.circle,
+                  size: 22,
+                  color: isSelected ? c.brandPrimary : c.textTertiary,
+                ),
+              ],
             ),
-            Icon(
-              isSelected
-                  ? CupertinoIcons.checkmark_circle_fill
-                  : CupertinoIcons.circle,
-              size: 22,
-              color: isSelected
-                  ? AppColors.brandRose
-                  : textSecondary.withValues(alpha: 0.55),
-            ),
-          ],
+          ),
         ),
       ),
     );
   }
 
   Widget _buildDateField(String label, DateTime? date, VoidCallback onTap) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final textPrimary = isDark
-        ? AppColors.darkTextPrimary
-        : AppColors.lightTextPrimary;
-    final textSecondary = isDark
-        ? AppColors.darkTextSecondary
-        : AppColors.lightTextSecondary;
-    final fieldBg = isDark
-        ? AppColors.darkElevatedSurface
-        : AppColors.lightBackground;
-    final borderColor = isDark
-        ? AppColors.darkSeparator
-        : AppColors.lightGroupedSeparator;
+    final c = context.designColors;
+    final t = context.designText;
+    final shape = DesignRadii.tileShape(
+      side: BorderSide(color: c.border, width: 1),
+    );
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(
-          label,
-          style: TextStyle(
-            color: textSecondary,
-            fontSize: 12.5,
-            fontWeight: FontWeight.w600,
-          ),
-        ),
-        const SizedBox(height: 6),
-        GestureDetector(
-          onTap: onTap,
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+        Text(label, style: t.labelCompact.copyWith(color: c.textSecondary)),
+        const SizedBox(height: DesignSpacing.s4),
+        Semantics(
+          button: true,
+          label: '$label date: ${_formatDisplayDate(date)}',
+          child: DecoratedBox(
             decoration: ShapeDecoration(
-              color: fieldBg,
-              shape: SmoothRectangleBorder(
-                borderRadius: AppShapes.smoothRadius(14),
-                side: BorderSide(color: borderColor),
-              ),
+              color: c.surfaceSecondary,
+              shape: shape,
             ),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Text(
-                  _formatDisplayDate(date),
-                  style: TextStyle(
-                    color: date != null ? textPrimary : textSecondary,
-                    fontSize: 14,
-                    fontWeight: FontWeight.w600,
+            child: Material(
+              type: MaterialType.transparency,
+              shape: shape,
+              clipBehavior: Clip.antiAlias,
+              child: InkWell(
+                customBorder: shape,
+                hoverColor: c.interactiveHover,
+                onTap: onTap,
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(
+                    minHeight: DesignSpacing.minTouchTarget,
+                  ),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: DesignSpacing.s12,
+                      vertical: DesignSpacing.s12,
+                    ),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Text(
+                          _formatDisplayDate(date),
+                          style: t.bodyStrong
+                              .copyWith(
+                                color: date != null
+                                    ? c.textPrimary
+                                    : c.textSecondary,
+                              )
+                              .tabular,
+                        ),
+                        Icon(
+                          CupertinoIcons.calendar,
+                          color: c.brandText,
+                          size: 18,
+                        ),
+                      ],
+                    ),
                   ),
                 ),
-                const Icon(
-                  CupertinoIcons.calendar,
-                  color: AppColors.brandRose,
-                  size: 18,
-                ),
-              ],
+              ),
             ),
           ),
         ),
