@@ -2,6 +2,7 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../features/authentication/application/auth_state.dart';
+import '../../features/authentication/domain/entities/user_model.dart';
 import '../adaptive/domain/entities/adaptive_enums.dart';
 import '../adaptive/domain/policies/permission_policy.dart';
 import '../design_system/design_system.dart';
@@ -68,16 +69,121 @@ class ShellSidebarSpec {
   ];
 }
 
+@immutable
+class _ShellNavCacheKey {
+  final AuthStatus authStatus;
+  final UserModel user;
+  final bool permsLoading;
+  final bool permsHasError;
+  final UserPermissionsSummary? perms;
+  final RoleType activeRole;
+  final PropertyType? propertyType;
+
+  const _ShellNavCacheKey({
+    required this.authStatus,
+    required this.user,
+    required this.permsLoading,
+    required this.permsHasError,
+    required this.perms,
+    required this.activeRole,
+    this.propertyType,
+  });
+
+  @override
+  bool operator ==(Object other) {
+    return identical(this, other) ||
+        (other is _ShellNavCacheKey &&
+            other.authStatus == authStatus &&
+            other.user == user &&
+            other.permsLoading == permsLoading &&
+            other.permsHasError == permsHasError &&
+            other.perms == perms &&
+            other.activeRole == activeRole &&
+            other.propertyType == propertyType);
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    authStatus,
+    user,
+    permsLoading,
+    permsHasError,
+    perms,
+    activeRole,
+    propertyType,
+  );
+}
+
 /// Single source of truth for Mobile Bottom Bar, Center `(+)` Quick-Action Sheet,
 /// Web Desktop Sidebar, and Staff `"My Today"` shortcuts.
 ///
 /// Every item returned by this class is filtered directly through
 /// [RoutePolicy.evaluate] so no visible entry point can ever lead to a denied
-/// route or dead tab.
+/// route or dead tab, and memoized per `(auth, permissions, role, propertyType,
+/// uri)` tuple (`P1-4`) to avoid ~17–20 synchronous `RoutePolicy` scans per build.
 class ShellNavigation {
   ShellNavigation._();
 
   static const int maxStaffBottomTabs = 4;
+
+  static int _routePolicyEvalCount = 0;
+
+  @visibleForTesting
+  static int get routePolicyEvaluationCount => _routePolicyEvalCount;
+
+  static _ShellNavCacheKey? _bottomTabsKey;
+  static List<ShellNavItem>? _bottomTabsCache;
+
+  static _ShellNavCacheKey? _quickActionsKey;
+  static List<ShellQuickAction>? _quickActionsCache;
+
+  static _ShellNavCacheKey? _sidebarKey;
+  static ShellSidebarSpec? _sidebarCache;
+
+  static _ShellNavCacheKey? _staffPropertyShortcutsKey;
+  static List<ShellQuickAction>? _staffPropertyShortcutsCache;
+
+  static _ShellNavCacheKey? _staffSelfShortcutsKey;
+  static List<ShellQuickAction>? _staffSelfShortcutsCache;
+
+  static String? _lastActiveUriKey;
+  static List<ShellNavItem>? _lastActiveItemsRef;
+  static String? _lastActiveItemId;
+
+  @visibleForTesting
+  static void resetCacheForTesting() {
+    _routePolicyEvalCount = 0;
+    _bottomTabsKey = null;
+    _bottomTabsCache = null;
+    _quickActionsKey = null;
+    _quickActionsCache = null;
+    _sidebarKey = null;
+    _sidebarCache = null;
+    _staffPropertyShortcutsKey = null;
+    _staffPropertyShortcutsCache = null;
+    _staffSelfShortcutsKey = null;
+    _staffSelfShortcutsCache = null;
+    _lastActiveUriKey = null;
+    _lastActiveItemsRef = null;
+    _lastActiveItemId = null;
+  }
+
+  static _ShellNavCacheKey _cacheKey({
+    required AuthState authState,
+    required AsyncValue<UserPermissionsSummary?> permissionsAsync,
+    required RoleType activeRole,
+    PropertyType? propertyType,
+  }) {
+    return _ShellNavCacheKey(
+      authStatus: authState.status,
+      user: authState.user,
+      permsLoading: permissionsAsync.isLoading,
+      permsHasError: permissionsAsync.hasError,
+      perms: permissionsAsync.valueOrNull,
+      activeRole: activeRole,
+      propertyType: propertyType,
+    );
+  }
 
   static String bookingsTabLabel(PropertyType propertyType) {
     return propertyType.usesBedLevelOccupancy ? 'Bookings' : 'Stays';
@@ -111,6 +217,7 @@ class ShellNavigation {
     required AsyncValue<UserPermissionsSummary?> permissionsAsync,
     required RoleType activeRole,
   }) {
+    _routePolicyEvalCount++;
     final decision = RoutePolicy.evaluate(
       uri: Uri.parse(route),
       authState: authState,
@@ -173,6 +280,34 @@ class ShellNavigation {
   ///   `My Today | Bookings (Stays) | Dues`.
   /// - **Other Staff roles:** dynamically pruned from `RoutePolicy`, max 4 tabs.
   static List<ShellNavItem> buildBottomTabs({
+    required AuthState authState,
+    required AsyncValue<UserPermissionsSummary?> permissionsAsync,
+    required RoleType activeRole,
+    required PropertyType propertyType,
+  }) {
+    final key = _cacheKey(
+      authState: authState,
+      permissionsAsync: permissionsAsync,
+      activeRole: activeRole,
+      propertyType: propertyType,
+    );
+    if (_bottomTabsKey == key && _bottomTabsCache != null) {
+      return _bottomTabsCache!;
+    }
+    final computed = List<ShellNavItem>.unmodifiable(
+      _computeBottomTabs(
+        authState: authState,
+        permissionsAsync: permissionsAsync,
+        activeRole: activeRole,
+        propertyType: propertyType,
+      ),
+    );
+    _bottomTabsKey = key;
+    _bottomTabsCache = computed;
+    return computed;
+  }
+
+  static List<ShellNavItem> _computeBottomTabs({
     required AuthState authState,
     required AsyncValue<UserPermissionsSummary?> permissionsAsync,
     required RoleType activeRole,
@@ -435,6 +570,29 @@ class ShellNavigation {
     required AsyncValue<UserPermissionsSummary?> permissionsAsync,
     required RoleType activeRole,
   }) {
+    final key = _cacheKey(
+      authState: authState,
+      permissionsAsync: permissionsAsync,
+      activeRole: activeRole,
+    );
+    if (_quickActionsKey == key && _quickActionsCache != null) {
+      return _quickActionsCache!;
+    }
+    final computed = _computeQuickActions(
+      authState: authState,
+      permissionsAsync: permissionsAsync,
+      activeRole: activeRole,
+    );
+    _quickActionsKey = key;
+    _quickActionsCache = computed;
+    return computed;
+  }
+
+  static List<ShellQuickAction> _computeQuickActions({
+    required AuthState authState,
+    required AsyncValue<UserPermissionsSummary?> permissionsAsync,
+    required RoleType activeRole,
+  }) {
     final perms = permissionsAsync.valueOrNull;
     if (perms == null || permissionsAsync.isLoading || permissionsAsync.hasError) {
       return const [];
@@ -596,6 +754,32 @@ class ShellNavigation {
   /// Every item is verified via [RoutePolicy.evaluate] so no denied route has a
   /// visible sidebar link.
   static ShellSidebarSpec buildSidebar({
+    required AuthState authState,
+    required AsyncValue<UserPermissionsSummary?> permissionsAsync,
+    required RoleType activeRole,
+    required PropertyType propertyType,
+  }) {
+    final key = _cacheKey(
+      authState: authState,
+      permissionsAsync: permissionsAsync,
+      activeRole: activeRole,
+      propertyType: propertyType,
+    );
+    if (_sidebarKey == key && _sidebarCache != null) {
+      return _sidebarCache!;
+    }
+    final computed = _computeSidebar(
+      authState: authState,
+      permissionsAsync: permissionsAsync,
+      activeRole: activeRole,
+      propertyType: propertyType,
+    );
+    _sidebarKey = key;
+    _sidebarCache = computed;
+    return computed;
+  }
+
+  static ShellSidebarSpec _computeSidebar({
     required AuthState authState,
     required AsyncValue<UserPermissionsSummary?> permissionsAsync,
     required RoleType activeRole,
@@ -815,6 +999,33 @@ class ShellNavigation {
     required RoleType activeRole,
     required PropertyType propertyType,
   }) {
+    final key = _cacheKey(
+      authState: authState,
+      permissionsAsync: permissionsAsync,
+      activeRole: activeRole,
+      propertyType: propertyType,
+    );
+    if (_staffPropertyShortcutsKey == key &&
+        _staffPropertyShortcutsCache != null) {
+      return _staffPropertyShortcutsCache!;
+    }
+    final computed = _computeStaffTodayPropertyShortcuts(
+      authState: authState,
+      permissionsAsync: permissionsAsync,
+      activeRole: activeRole,
+      propertyType: propertyType,
+    );
+    _staffPropertyShortcutsKey = key;
+    _staffPropertyShortcutsCache = computed;
+    return computed;
+  }
+
+  static List<ShellQuickAction> _computeStaffTodayPropertyShortcuts({
+    required AuthState authState,
+    required AsyncValue<UserPermissionsSummary?> permissionsAsync,
+    required RoleType activeRole,
+    required PropertyType propertyType,
+  }) {
     final perms = permissionsAsync.valueOrNull;
     if (perms == null || permissionsAsync.isLoading || permissionsAsync.hasError) {
       return const [];
@@ -923,6 +1134,29 @@ class ShellNavigation {
     required AsyncValue<UserPermissionsSummary?> permissionsAsync,
     required RoleType activeRole,
   }) {
+    final key = _cacheKey(
+      authState: authState,
+      permissionsAsync: permissionsAsync,
+      activeRole: activeRole,
+    );
+    if (_staffSelfShortcutsKey == key && _staffSelfShortcutsCache != null) {
+      return _staffSelfShortcutsCache!;
+    }
+    final computed = _computeStaffTodaySelfShortcuts(
+      authState: authState,
+      permissionsAsync: permissionsAsync,
+      activeRole: activeRole,
+    );
+    _staffSelfShortcutsKey = key;
+    _staffSelfShortcutsCache = computed;
+    return computed;
+  }
+
+  static List<ShellQuickAction> _computeStaffTodaySelfShortcuts({
+    required AuthState authState,
+    required AsyncValue<UserPermissionsSummary?> permissionsAsync,
+    required RoleType activeRole,
+  }) {
     final staffId = resolveStaffId(
       authState: authState,
       permissionsAsync: permissionsAsync,
@@ -972,6 +1206,11 @@ class ShellNavigation {
     Uri currentUri,
     List<ShellNavItem> items,
   ) {
+    final uriKey = currentUri.toString();
+    if (_lastActiveUriKey == uriKey && identical(_lastActiveItemsRef, items)) {
+      return _lastActiveItemId;
+    }
+
     final currentPath = _normalizePath(currentUri.path);
     String? bestId;
     var bestScore = -1;
@@ -983,7 +1222,11 @@ class ShellNavigation {
         bestId = item.id;
       }
     }
-    return bestScore >= 0 ? bestId : null;
+    final resolved = bestScore >= 0 ? bestId : null;
+    _lastActiveUriKey = uriKey;
+    _lastActiveItemsRef = items;
+    _lastActiveItemId = resolved;
+    return resolved;
   }
 
   static int _matchScore(Uri currentUri, String currentPath, ShellNavItem item) {

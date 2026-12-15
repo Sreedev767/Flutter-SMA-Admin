@@ -4,11 +4,40 @@ import '../../design_system/components/ios_premium_lock_banner.dart';
 import 'permissions_provider.dart';
 import 'user_permissions_model.dart';
 
+enum _GateOutcome { loading, error, empty, lockedCapability, lockedMenu, allow }
+
+@immutable
+class _PermissionGateDecision {
+  final _GateOutcome outcome;
+  final String? errorCode;
+  final String? reason;
+  final String? requiredFeature;
+
+  const _PermissionGateDecision(
+    this.outcome, {
+    this.errorCode,
+    this.reason,
+    this.requiredFeature,
+  });
+
+  @override
+  bool operator ==(Object other) {
+    return identical(this, other) ||
+        (other is _PermissionGateDecision &&
+            other.outcome == outcome &&
+            other.errorCode == errorCode &&
+            other.reason == reason &&
+            other.requiredFeature == requiredFeature);
+  }
+
+  @override
+  int get hashCode => Object.hash(outcome, errorCode, reason, requiredFeature);
+}
+
 /// Declarative RBAC & Subscription gate widget.
 ///
-/// Checks live [permissionsProvider] state for [menuKey] / [action] and/or
-/// sensitive [capability] locks (`PREMIUM_PLAN_REQUIRED`, `OWNER_ONLY_CAPABILITY`,
-/// `PERMISSION_DENIED`).
+/// Uses granular `permissionsProvider.select(...)` (`P1-4`) so each gate only
+/// rebuilds when its own `(menuKey, action, capability)` decision changes.
 class PermissionGate extends ConsumerWidget {
   final String? menuKey;
   final PermissionActionType action;
@@ -31,24 +60,15 @@ class PermissionGate extends ConsumerWidget {
     this.hideWhenLocked = false,
   });
 
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final permissionsAsync = ref.watch(permissionsProvider);
-
+  _PermissionGateDecision _evaluate(
+    AsyncValue<UserPermissionsSummary?> permissionsAsync,
+  ) {
     return permissionsAsync.when(
-      loading: () => loadingFallback ?? const SizedBox.shrink(),
-      error: (_, _) => hideWhenLocked
-          ? const SizedBox.shrink()
-          : lockedFallback ??
-                const IosPremiumLockBanner(
-                  title: 'Permissions Unavailable',
-                  message:
-                      'Unable to verify access permissions right now. Pull to refresh and try again.',
-                  errorCode: 'PERMISSION_DENIED',
-                ),
+      loading: () => const _PermissionGateDecision(_GateOutcome.loading),
+      error: (_, _) => const _PermissionGateDecision(_GateOutcome.error),
       data: (summary) {
         if (summary == null) {
-          return const SizedBox.shrink();
+          return const _PermissionGateDecision(_GateOutcome.empty);
         }
 
         if (capability != null && capability!.isNotEmpty) {
@@ -62,34 +82,63 @@ class PermissionGate extends ConsumerWidget {
               (lock.errorCode == 'PREMIUM_PLAN_REQUIRED_FOR_STAFF_DELEGATION' ||
                   capability!.trim().toUpperCase() == 'OWNER_ANALYTICS');
           if (lock != null && !isStaffDelegationHintOnly) {
-            if (hideWhenLocked) return const SizedBox.shrink();
-            return lockedFallback ??
-                IosPremiumLockBanner(
-                  title: _titleForErrorCode(lock.errorCode),
-                  message: lock.reason,
-                  errorCode: lock.errorCode,
-                  requiredFeature: lock.requiredFeature,
-                  onUpgrade: onUpgradeTap,
-                );
+            return _PermissionGateDecision(
+              _GateOutcome.lockedCapability,
+              errorCode: lock.errorCode,
+              reason: lock.reason,
+              requiredFeature: lock.requiredFeature,
+            );
           }
         }
 
         if (menuKey != null &&
             menuKey!.isNotEmpty &&
             !summary.hasMenuPermission(menuKey!, action: action)) {
-          if (hideWhenLocked) return const SizedBox.shrink();
-          return lockedFallback ??
-              const IosPremiumLockBanner(
-                title: 'Access Restricted',
-                message:
-                    'Your assigned role does not include permission for this action. Contact the property owner to update your access.',
-                errorCode: 'PERMISSION_DENIED',
-              );
+          return const _PermissionGateDecision(_GateOutcome.lockedMenu);
         }
 
-        return child;
+        return const _PermissionGateDecision(_GateOutcome.allow);
       },
     );
+  }
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final decision = ref.watch(permissionsProvider.select(_evaluate));
+
+    return switch (decision.outcome) {
+      _GateOutcome.loading => loadingFallback ?? const SizedBox.shrink(),
+      _GateOutcome.empty => const SizedBox.shrink(),
+      _GateOutcome.error => hideWhenLocked
+          ? const SizedBox.shrink()
+          : lockedFallback ??
+                const IosPremiumLockBanner(
+                  title: 'Permissions Unavailable',
+                  message:
+                      'Unable to verify access permissions right now. Pull to refresh and try again.',
+                  errorCode: 'PERMISSION_DENIED',
+                ),
+      _GateOutcome.lockedCapability => hideWhenLocked
+          ? const SizedBox.shrink()
+          : lockedFallback ??
+                IosPremiumLockBanner(
+                  title: _titleForErrorCode(decision.errorCode ?? ''),
+                  message: decision.reason ?? '',
+                  errorCode: decision.errorCode ?? 'PERMISSION_DENIED',
+                  requiredFeature: decision.requiredFeature,
+                  onUpgrade: onUpgradeTap,
+                ),
+      _GateOutcome.lockedMenu => hideWhenLocked
+          ? const SizedBox.shrink()
+          : lockedFallback ??
+                const IosPremiumLockBanner(
+                  title: 'Access Restricted',
+                  message:
+                      'Your assigned role does not include permission for this action. Contact the property owner to update your access.',
+                  errorCode: 'PERMISSION_DENIED',
+                ),
+      _GateOutcome.allow => child,
+    };
   }
 
   String _titleForErrorCode(String errorCode) {

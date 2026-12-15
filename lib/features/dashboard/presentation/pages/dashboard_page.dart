@@ -7,6 +7,7 @@ import 'package:flutter_animate/flutter_animate.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../../core/adaptive/domain/entities/adaptive_enums.dart';
 import '../../../../core/adaptive/domain/entities/property_feature_config.dart';
 import '../../../../core/adaptive/domain/policies/permission_policy.dart';
 import '../../../../core/connectivity/connectivity_guard.dart';
@@ -681,83 +682,32 @@ class _DashboardPageState extends ConsumerState<DashboardPage> {
 
   @override
   Widget build(BuildContext context) {
-    final dashboardState = ref.watch(dashboardNotifierProvider);
-    final permissionsAsync = ref.watch(permissionsProvider);
-    final activeProperty = ref.watch(activePropertyProvider);
-    final activePropertyType = ref.watch(activePropertyTypeProvider);
-    final activeSubType = ref.watch(activePropertySubTypeProvider);
-    final authState = ref.watch(authNotifierProvider);
-    // P0-1: NEVER watch `roomsNotifierProvider` on Home boot (would trigger 7
-    // unnecessary room/lookup HTTP calls). Source floor count from the overview
-    // payload or the tiny zero-HTTP floor-count cache; omit `· NF` if unknown.
-    final overviewFloorCount = dashboardState.overview?.totalFloors ?? 0;
-    final activePropIdForFloors = activeProperty?.propertyId;
-    final cachedFloorCount = activePropIdForFloors != null
-        ? ref.watch(
-            propertyFloorCountCacheProvider.select(
-              (cache) => cache[activePropIdForFloors] ?? 0,
-            ),
-          )
-        : 0;
-    final liveFloorCount =
-        overviewFloorCount > 0 ? overviewFloorCount : cachedFloorCount;
+    // P1-4: Granular `.select(...)` watches at page root so per-section data
+    // updates (e.g. revenueTrends, alerts, operations) NEVER rebuild the entire
+    // DashboardPage — only the specific section ConsumerWidget rebuilds.
+    final isOwner = ref.watch(
+      permissionsProvider.select((a) => a.valueOrNull?.isOwner ?? false),
+    );
+    final permissionsLoading = ref.watch(
+      permissionsProvider.select((a) => a.isLoading),
+    );
+    final authUser = ref.watch(authNotifierProvider.select((s) => s.user));
+    final fallbackRole = ref.watch(
+      dashboardNotifierProvider.select((s) => s.workspaceContext.role),
+    );
+    final hasAnyLoadedData = ref.watch(
+      dashboardNotifierProvider.select((s) => s.hasAnyLoadedData),
+    );
 
     final c = context.designColors;
-    final t = context.designText;
-    final permissions = permissionsAsync.valueOrNull;
-    final accessibleProperties =
-        permissions?.accessibleProperties ?? const <AccessiblePropertyItem>[];
-    final activeRole = resolveUserRole(
-      authState.user,
-      fallback: dashboardState.workspaceContext.role,
-    );
+    final activeRole = resolveUserRole(authUser, fallback: fallbackRole);
     final isOperationalStaff =
-        !(permissions?.isOwner ?? false) &&
-        PermissionPolicy.isOperationalStaffRole(activeRole);
+        !isOwner && PermissionPolicy.isOperationalStaffRole(activeRole);
     final isDesktopSidebar =
-        MediaQuery.of(context).size.width >=
+        MediaQuery.sizeOf(context).width >=
         CustomFloatingBottomNav.kDesktopSidebarBreakpoint;
-
-    final userRoleLabel = (permissions?.isOwner ?? false)
-        ? 'Admin'
-        : (authState.user.role.trim().isNotEmpty
-              ? authState.user.role.trim()
-              : 'Staff');
-
-    final overviewResult = dashboardState.liveData.overview;
-    final operationsResult = dashboardState.liveData.operations;
-    final alertsResult = dashboardState.liveData.alerts;
-
-    final bool overviewLoading =
-        !isOperationalStaff &&
-        !overviewResult.hasData &&
-        (overviewResult.isLoading ||
-            (dashboardState.isLoading && !overviewResult.hasError) ||
-            (permissionsAsync.isLoading && !dashboardState.hasAnyLoadedData));
-    final bool activityLoading =
-        !operationsResult.hasData &&
-        !alertsResult.hasData &&
-        (operationsResult.isLoading || alertsResult.isLoading);
-    final bool activityFailed =
-        !operationsResult.hasData &&
-        !alertsResult.hasData &&
-        operationsResult.hasError &&
-        alertsResult.hasError;
-    final bool pulseLoading =
-        !overviewResult.hasData &&
-        !operationsResult.hasData &&
-        (overviewResult.isLoading || operationsResult.isLoading);
     final bool showAllSkeletons =
-        !isOperationalStaff &&
-        !dashboardState.hasAnyLoadedData &&
-        permissionsAsync.isLoading;
-
-    final resolvedPropertyName =
-        (activeProperty?.propertyName.isNotEmpty ?? false)
-        ? activeProperty!.propertyName
-        : (dashboardState.propertyName.isNotEmpty
-              ? dashboardState.propertyName
-              : 'DormIn Workspace');
+        !isOperationalStaff && !hasAnyLoadedData && permissionsLoading;
 
     return ConnectivityGuard(
       child: Scaffold(
@@ -766,7 +716,7 @@ class _DashboardPageState extends ConsumerState<DashboardPage> {
           children: [
             Container(
               color: c.surface,
-              height: MediaQuery.of(context).padding.top,
+              height: MediaQuery.paddingOf(context).top,
             ),
             Expanded(
               child: LayoutBuilder(
@@ -788,340 +738,110 @@ class _DashboardPageState extends ConsumerState<DashboardPage> {
                         onRefresh: _handleRefresh,
                       ),
 
-                      // 1. Seamless Top Header
-                      // - Mobile (< 840px): left identity opens `/account`
-                      // - Desktop (>= 840px): sidebar owns Account card, so top-left is static
-                      // - Single notification bell -> `/notifications` (zero voice mic)
+                      // 1. Seamless Top Header (scoped `.select(...)`)
                       SliverToBoxAdapter(
-                        child: DashboardTopHeader(
-                          activeProperty: activeProperty,
-                          activeSubType: activeSubType,
-                          userRoleLabel: userRoleLabel,
-                          accessibleProperties: accessibleProperties,
-                          permissions: permissions,
-                          alertCount: dashboardState.liveAlertCount,
-                          multiPropertyEnabled: accessibleProperties.length > 1,
-                          onAccountTap: isDesktopSidebar
-                              ? null
-                              : () => _navigateToRoute('/account'),
-                          onPropertySelected: (prop) async {
-                            await ref
-                                .read(activePropertyIdProvider.notifier)
-                                .selectProperty(prop.propertyId);
-                          },
-                          onAlertsTap: () =>
-                              _navigateToRoute('/notifications'),
-                          onManageProperties: () =>
-                              _navigateToRoute('/properties'),
-                        ),
-                      ),
-
-                  // 2. Operational Staff -> focused "My Today" home;
-                  //    Owner / Admin / Manager -> approved KPI + 3D Hero band
-                  if (isOperationalStaff)
-                    SliverPadding(
-                      padding: EdgeInsets.fromLTRB(
-                        hPad,
-                        DesignSpacing.s16,
-                        hPad,
-                        28,
-                      ),
-                      sliver: SliverToBoxAdapter(
-                        child: StaffMyTodayView(
-                          authState: authState,
-                          permissionsAsync: permissionsAsync,
-                          activeRole: activeRole,
-                          propertyType: activePropertyType,
-                          propertyName: resolvedPropertyName,
+                        child: _DashboardHeaderSection(
+                          isDesktopSidebar: isDesktopSidebar,
                           onNavigate: _navigateToRoute,
                         ),
                       ),
-                    )
-                  else ...[
-                  // Render cold-start awareness (5s+) so slow servers never look frozen
-                  if (dashboardState.isServerWakingUp &&
-                      !dashboardState.hasAnyLoadedData)
-                    SliverPadding(
-                      padding: EdgeInsets.fromLTRB(
-                        hPad,
-                        DesignSpacing.s12,
-                        hPad,
-                        0,
-                      ),
-                      sliver: SliverToBoxAdapter(
-                        child: AppCard(
-                          key: const Key('dashboard_server_waking_banner'),
-                          backgroundColor: c.warning.background,
-                          borderColor: c.warning.border,
-                          padding: const EdgeInsets.all(DesignSpacing.s16),
-                          child: Row(
-                            children: [
-                              CupertinoActivityIndicator(
-                                radius: 11,
-                                color: c.warning.foreground,
-                              ),
-                              const SizedBox(width: DesignSpacing.s12),
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      'Server is waking up…',
-                                      style: t.bodyStrong.copyWith(
-                                        color: c.textPrimary,
-                                      ),
-                                    ),
-                                    const SizedBox(height: 2),
-                                    Text(
-                                      'Cloud server can take 30–60s on first load. Your data will appear automatically.',
-                                      style: t.caption.copyWith(
-                                        color: c.textSecondary,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                              const SizedBox(width: DesignSpacing.s8),
-                              AppButton(
-                                label: 'Retry',
-                                size: AppButtonSize.compact,
-                                variant: AppButtonVariant.secondary,
-                                onPressed: _handleRefresh,
-                              ),
-                            ],
+
+                      // 2. Operational Staff -> focused "My Today" home;
+                      //    Owner / Admin / Manager -> approved KPI + Isometric Hero
+                      if (isOperationalStaff)
+                        SliverPadding(
+                          padding: EdgeInsets.fromLTRB(
+                            hPad,
+                            DesignSpacing.s16,
+                            hPad,
+                            28,
+                          ),
+                          sliver: SliverToBoxAdapter(
+                            child: _DashboardStaffTodaySection(
+                              activeRole: activeRole,
+                              onNavigate: _navigateToRoute,
+                            ),
+                          ),
+                        )
+                      else ...[
+                        // Render cold-start awareness (5s+) scoped to waking state
+                        SliverToBoxAdapter(
+                          child: _DashboardServerWakingSection(
+                            horizontalPadding: hPad,
+                            onRetry: _handleRefresh,
                           ),
                         ),
-                      ),
-                    ),
 
-                  // 2. Hero KPI + Static Isometric Property Showcase (renders immediately when overview arrives)
-                  if (!showAllSkeletons)
-                    SliverToBoxAdapter(
-                      child: overviewLoading
-                          ? Padding(
-                              padding: EdgeInsets.fromLTRB(
-                                hPad,
-                                DesignSpacing.s16,
-                                hPad,
-                                0,
-                              ),
-                              child: const SkeletonLoader(
-                                height: 220,
-                                radius: DesignRadii.sheet,
-                              ),
-                            )
-                          : (overviewResult.hasError && !overviewResult.hasData)
-                          ? Padding(
-                              padding: EdgeInsets.fromLTRB(
-                                hPad,
-                                DesignSpacing.s16,
-                                hPad,
-                                0,
-                              ),
-                              child: ErrorState(
-                                title: 'Overview Unavailable',
-                                message:
-                                    overviewResult.errorMessage ??
-                                    'Could not load property KPIs right now.',
-                                retryLabel: 'Retry KPIs',
-                                onRetry: () => ref
-                                    .read(dashboardNotifierProvider.notifier)
-                                    .retrySection(DashboardSectionKey.overview),
-                              ),
-                            )
-                          : _buildSplitKpiAnd3DShowcase(
-                              context: context,
-                              overview: dashboardState.overview,
-                              activeProperty: activeProperty,
-                              subType: activeSubType,
-                              fallbackName: dashboardState.propertyName,
-                              liveFloorCount: liveFloorCount,
-                              multiPropertyEnabled:
-                                  accessibleProperties.length > 1,
+                        // 2. Hero KPI + Static Isometric Property Showcase
+                        if (!showAllSkeletons)
+                          SliverToBoxAdapter(
+                            child: _DashboardHeroSection(
                               horizontalPadding: hPad,
-                              isRevalidating: dashboardState.isRevalidating,
-                            )
-                                .animate()
-                                .fadeIn(
-                                  duration: 300.ms,
-                                  curve: Curves.easeOut,
-                                ),
-                    ),
-
-                  // Main Grouped Canvas Body (progressive per-section rendering)
-                  SliverPadding(
-                    padding: EdgeInsets.fromLTRB(
-                      hPad,
-                      DesignSpacing.s16,
-                      hPad,
-                      28,
-                    ),
-                    sliver: SliverList(
-                      delegate: SliverChildListDelegate([
-                        if (showAllSkeletons)
-                          const DashboardSkeletonLoader()
-                        else ...[
-                          if (accessibleProperties.isEmpty &&
-                              !permissionsAsync.isLoading &&
-                              !permissionsAsync.hasError) ...[
-                            AppCard(
-                              padding: const EdgeInsets.all(DesignSpacing.s16),
-                              child: Row(
-                                children: [
-                                  Container(
-                                    width: 42,
-                                    height: 42,
-                                    decoration: DesignRadii.decoration(
-                                      color: c.brandContainer,
-                                      radius: DesignRadii.chip,
-                                    ),
-                                    child: Icon(
-                                      CupertinoIcons.building_2_fill,
-                                      color: c.brandPrimary,
-                                      size: 20,
-                                    ),
-                                  ),
-                                  const SizedBox(width: DesignSpacing.s12),
-                                  Expanded(
-                                    child: Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: [
-                                        Text(
-                                          'Set up your first property',
-                                          style: t.bodyStrong.copyWith(
-                                            color: c.textPrimary,
-                                          ),
-                                        ),
-                                        const SizedBox(height: 2),
-                                        Text(
-                                          'Add a Hostel, PG, Hotel or Stay to unlock live occupancy & rent tracking.',
-                                          style: t.caption.copyWith(
-                                            color: c.textSecondary,
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                  const SizedBox(width: DesignSpacing.s8),
-                                  AppButton(
-                                    label: '+ Add',
-                                    size: AppButtonSize.compact,
-                                    onPressed: () =>
-                                        _navigateToRoute('/properties'),
-                                  ),
-                                ],
-                              ),
+                              buildShowcase: _buildSplitKpiAnd3DShowcase,
                             ),
-                            const SizedBox(height: DesignSpacing.s16),
-                          ],
+                          ),
 
-                          // 3. Clean 4-Card Quick Actions Grid (never blocked by slow analytics/KPI calls)
-                          PriorityQuickActionsGrid(
-                                onNavigate: _navigateToRoute,
-                              )
-                              .animate()
-                              .fadeIn(
-                                duration: 340.ms,
-                                delay: 60.ms,
-                                curve: Curves.easeOut,
-                              )
-                              .slideY(begin: 0.04, end: 0, duration: 340.ms),
-
-                      const SizedBox(height: 20),
-
-                      // 5. Today's Activity Feed (progressive per-section loading & error retry)
-                      if (activityLoading)
-                        const SkeletonLoader.card(lines: 3)
-                      else if (activityFailed)
-                        ErrorState(
-                          title: "Today's Activity Unavailable",
-                          message:
-                              operationsResult.errorMessage ??
-                              alertsResult.errorMessage ??
-                              'Could not load operational activity.',
-                          retryLabel: 'Retry Activity',
-                          onRetry: () {
-                            final notifier = ref.read(
-                              dashboardNotifierProvider.notifier,
-                            );
-                            notifier.retrySection(
-                              DashboardSectionKey.operations,
-                            );
-                            notifier.retrySection(DashboardSectionKey.alerts);
-                          },
-                        )
-                      else
-                        TodaysActivityFeed(
-                              operations: dashboardState.operations,
-                              alerts: dashboardState.alerts,
-                              onNavigate: _navigateToRoute,
-                            )
-                            .animate()
-                            .fadeIn(
-                              duration: 340.ms,
-                              delay: 110.ms,
-                              curve: Curves.easeOut,
-                            )
-                            .slideY(begin: 0.04, end: 0, duration: 340.ms),
-
-                      const SizedBox(height: 20),
-
-                      // 6. Bookings & Occupancy Pulse (progressive)
-                      if (pulseLoading)
-                        const SkeletonLoader.card(lines: 2)
-                      else
-                        BookingsOccupancyPulse(
-                              overview: dashboardState.overview,
-                              operations: dashboardState.operations,
-                              onSeeAllTap: () => _navigateToRoute('/bookings'),
-                            )
-                            .animate()
-                            .fadeIn(
-                              duration: 340.ms,
-                              delay: 150.ms,
-                              curve: Curves.easeOut,
-                            )
-                            .slideY(begin: 0.04, end: 0, duration: 340.ms),
-
-                      const SizedBox(height: 20),
-
-                      // 7. Interactive Secondary Analytics (independent per-card skeletons & retry)
-                      SecondaryAnalyticsSection(
-                            revenueTrendsResult:
-                                dashboardState.liveData.revenueTrends,
-                            occupancyResult:
-                                dashboardState.liveData.occupancyAnalytics,
-                            guestResult: dashboardState.liveData.guestAnalytics,
-                            onUpgradeTap: () => _navigateToRoute('/account'),
-                            onRetryRevenue: () => ref
-                                .read(dashboardNotifierProvider.notifier)
-                                .retrySection(
-                                  DashboardSectionKey.revenueTrends,
+                        // Main Grouped Canvas Body (section-scoped ConsumerWidgets)
+                        SliverPadding(
+                          padding: EdgeInsets.fromLTRB(
+                            hPad,
+                            DesignSpacing.s16,
+                            hPad,
+                            28,
+                          ),
+                          sliver: SliverList(
+                            delegate: SliverChildListDelegate([
+                              if (showAllSkeletons)
+                                const DashboardSkeletonLoader()
+                              else ...[
+                                _DashboardEmptyPropertySection(
+                                  onAddProperty: () =>
+                                      _navigateToRoute('/properties'),
                                 ),
-                            onRetryOccupancy: () => ref
-                                .read(dashboardNotifierProvider.notifier)
-                                .retrySection(
-                                  DashboardSectionKey.occupancyAnalytics,
+
+                                // 3. Clean 4-Card Quick Actions Grid
+                                PriorityQuickActionsGrid(
+                                      onNavigate: _navigateToRoute,
+                                    )
+                                    .animate()
+                                    .fadeIn(
+                                      duration: 340.ms,
+                                      delay: 60.ms,
+                                      curve: Curves.easeOut,
+                                    )
+                                    .slideY(
+                                      begin: 0.04,
+                                      end: 0,
+                                      duration: 340.ms,
+                                    ),
+
+                                const SizedBox(height: 20),
+
+                                // 5. Today's Activity Feed (scoped to operations + alerts)
+                                _DashboardActivitySection(
+                                  onNavigate: _navigateToRoute,
                                 ),
-                            onRetryGuest: () => ref
-                                .read(dashboardNotifierProvider.notifier)
-                                .retrySection(
-                                  DashboardSectionKey.guestAnalytics,
+
+                                const SizedBox(height: 20),
+
+                                // 6. Bookings & Occupancy Pulse (scoped to overview + operations)
+                                _DashboardPulseSection(
+                                  onSeeAllTap: () =>
+                                      _navigateToRoute('/bookings'),
                                 ),
-                          )
-                          .animate()
-                          .fadeIn(
-                            duration: 360.ms,
-                            delay: 190.ms,
-                            curve: Curves.easeOut,
-                          )
-                          .slideY(begin: 0.04, end: 0, duration: 360.ms),
-                    ],
-                  ]),
-                ),
-              ),
-                  ],
+
+                                const SizedBox(height: 20),
+
+                                // 7. Secondary Analytics (scoped to analytics results only)
+                                _DashboardAnalyticsSection(
+                                  onUpgradeTap: () =>
+                                      _navigateToRoute('/account'),
+                                ),
+                              ],
+                            ]),
+                          ),
+                        ),
+                      ],
                     ],
                   );
                 },
@@ -1131,6 +851,464 @@ class _DashboardPageState extends ConsumerState<DashboardPage> {
         ),
       ),
     );
+  }
+}
+
+class _DashboardHeaderSection extends ConsumerWidget {
+  final bool isDesktopSidebar;
+  final ValueChanged<String> onNavigate;
+
+  const _DashboardHeaderSection({
+    required this.isDesktopSidebar,
+    required this.onNavigate,
+  });
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final activeProperty = ref.watch(activePropertyProvider);
+    final activeSubType = ref.watch(activePropertySubTypeProvider);
+    final permissions = ref.watch(
+      permissionsProvider.select((a) => a.valueOrNull),
+    );
+    final alertCount = ref.watch(
+      dashboardNotifierProvider.select((s) => s.liveAlertCount),
+    );
+    final authRole = ref.watch(
+      authNotifierProvider.select((s) => s.user.role),
+    );
+    final accessibleProperties =
+        permissions?.accessibleProperties ?? const <AccessiblePropertyItem>[];
+    final userRoleLabel = (permissions?.isOwner ?? false)
+        ? 'Admin'
+        : (authRole.trim().isNotEmpty ? authRole.trim() : 'Staff');
+
+    return DashboardTopHeader(
+      activeProperty: activeProperty,
+      activeSubType: activeSubType,
+      userRoleLabel: userRoleLabel,
+      accessibleProperties: accessibleProperties,
+      permissions: permissions,
+      alertCount: alertCount,
+      multiPropertyEnabled: accessibleProperties.length > 1,
+      onAccountTap: isDesktopSidebar ? null : () => onNavigate('/account'),
+      onPropertySelected: (prop) async {
+        await ref
+            .read(activePropertyIdProvider.notifier)
+            .selectProperty(prop.propertyId);
+      },
+      onAlertsTap: () => onNavigate('/notifications'),
+      onManageProperties: () => onNavigate('/properties'),
+    );
+  }
+}
+
+class _DashboardStaffTodaySection extends ConsumerWidget {
+  final RoleType activeRole;
+  final ValueChanged<String> onNavigate;
+
+  const _DashboardStaffTodaySection({
+    required this.activeRole,
+    required this.onNavigate,
+  });
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final authState = ref.watch(authNotifierProvider);
+    final permissionsAsync = ref.watch(permissionsProvider);
+    final activeProperty = ref.watch(activePropertyProvider);
+    final activePropertyType = ref.watch(activePropertyTypeProvider);
+    final fallbackPropName = ref.watch(
+      dashboardNotifierProvider.select((s) => s.propertyName),
+    );
+    final resolvedPropertyName =
+        (activeProperty?.propertyName.isNotEmpty ?? false)
+        ? activeProperty!.propertyName
+        : (fallbackPropName.isNotEmpty ? fallbackPropName : 'DormIn Workspace');
+
+    return StaffMyTodayView(
+      authState: authState,
+      permissionsAsync: permissionsAsync,
+      activeRole: activeRole,
+      propertyType: activePropertyType,
+      propertyName: resolvedPropertyName,
+      onNavigate: onNavigate,
+    );
+  }
+}
+
+class _DashboardServerWakingSection extends ConsumerWidget {
+  final double horizontalPadding;
+  final VoidCallback onRetry;
+
+  const _DashboardServerWakingSection({
+    required this.horizontalPadding,
+    required this.onRetry,
+  });
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final showBanner = ref.watch(
+      dashboardNotifierProvider.select(
+        (s) => s.isServerWakingUp && !s.hasAnyLoadedData,
+      ),
+    );
+    if (!showBanner) return const SizedBox.shrink();
+
+    final c = context.designColors;
+    final t = context.designText;
+    return Padding(
+      padding: EdgeInsets.fromLTRB(
+        horizontalPadding,
+        DesignSpacing.s12,
+        horizontalPadding,
+        0,
+      ),
+      child: AppCard(
+        key: const Key('dashboard_server_waking_banner'),
+        backgroundColor: c.warning.background,
+        borderColor: c.warning.border,
+        padding: const EdgeInsets.all(DesignSpacing.s16),
+        child: Row(
+          children: [
+            CupertinoActivityIndicator(
+              radius: 11,
+              color: c.warning.foreground,
+            ),
+            const SizedBox(width: DesignSpacing.s12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Server is waking up…',
+                    style: t.bodyStrong.copyWith(color: c.textPrimary),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    'Cloud server can take 30–60s on first load. Your data will appear automatically.',
+                    style: t.caption.copyWith(color: c.textSecondary),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: DesignSpacing.s8),
+            AppButton(
+              label: 'Retry',
+              size: AppButtonSize.compact,
+              variant: AppButtonVariant.secondary,
+              onPressed: onRetry,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+typedef _HeroShowcaseBuilder =
+    Widget Function({
+      required BuildContext context,
+      required DashboardOverviewDto? overview,
+      required AccessiblePropertyItem? activeProperty,
+      required PropertySubType subType,
+      required String fallbackName,
+      required int liveFloorCount,
+      required bool multiPropertyEnabled,
+      required double horizontalPadding,
+      bool isRevalidating,
+    });
+
+class _DashboardHeroSection extends ConsumerWidget {
+  final double horizontalPadding;
+  final _HeroShowcaseBuilder buildShowcase;
+
+  const _DashboardHeroSection({
+    required this.horizontalPadding,
+    required this.buildShowcase,
+  });
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final overviewResult = ref.watch(
+      dashboardNotifierProvider.select((s) => s.liveData.overview),
+    );
+    final isLoading = ref.watch(
+      dashboardNotifierProvider.select((s) => s.isLoading),
+    );
+    final isRevalidating = ref.watch(
+      dashboardNotifierProvider.select((s) => s.isRevalidating),
+    );
+    final fallbackName = ref.watch(
+      dashboardNotifierProvider.select((s) => s.propertyName),
+    );
+    final hasAnyLoadedData = ref.watch(
+      dashboardNotifierProvider.select((s) => s.hasAnyLoadedData),
+    );
+    final activeProperty = ref.watch(activePropertyProvider);
+    final activeSubType = ref.watch(activePropertySubTypeProvider);
+    final permsLoading = ref.watch(
+      permissionsProvider.select((a) => a.isLoading),
+    );
+    final multiPropertyEnabled = ref.watch(
+      permissionsProvider.select(
+        (a) => (a.valueOrNull?.accessibleProperties.length ?? 0) > 1,
+      ),
+    );
+
+    final overviewFloorCount = overviewResult.data?.totalFloors ?? 0;
+    final activePropId = activeProperty?.propertyId;
+    final cachedFloorCount = activePropId != null
+        ? ref.watch(
+            propertyFloorCountCacheProvider.select(
+              (cache) => cache[activePropId] ?? 0,
+            ),
+          )
+        : 0;
+    final liveFloorCount =
+        overviewFloorCount > 0 ? overviewFloorCount : cachedFloorCount;
+
+    final bool overviewLoading =
+        !overviewResult.hasData &&
+        (overviewResult.isLoading ||
+            (isLoading && !overviewResult.hasError) ||
+            (permsLoading && !hasAnyLoadedData));
+
+    if (overviewLoading) {
+      return Padding(
+        padding: EdgeInsets.fromLTRB(
+          horizontalPadding,
+          DesignSpacing.s16,
+          horizontalPadding,
+          0,
+        ),
+        child: const SkeletonLoader(height: 220, radius: DesignRadii.sheet),
+      );
+    }
+
+    if (overviewResult.hasError && !overviewResult.hasData) {
+      return Padding(
+        padding: EdgeInsets.fromLTRB(
+          horizontalPadding,
+          DesignSpacing.s16,
+          horizontalPadding,
+          0,
+        ),
+        child: ErrorState(
+          title: 'Overview Unavailable',
+          message:
+              overviewResult.errorMessage ??
+              'Could not load property KPIs right now.',
+          retryLabel: 'Retry KPIs',
+          onRetry: () => ref
+              .read(dashboardNotifierProvider.notifier)
+              .retrySection(DashboardSectionKey.overview),
+        ),
+      );
+    }
+
+    return buildShowcase(
+      context: context,
+      overview: overviewResult.data,
+      activeProperty: activeProperty,
+      subType: activeSubType,
+      fallbackName: fallbackName,
+      liveFloorCount: liveFloorCount,
+      multiPropertyEnabled: multiPropertyEnabled,
+      horizontalPadding: horizontalPadding,
+      isRevalidating: isRevalidating,
+    ).animate().fadeIn(duration: 300.ms, curve: Curves.easeOut);
+  }
+}
+
+class _DashboardEmptyPropertySection extends ConsumerWidget {
+  final VoidCallback onAddProperty;
+
+  const _DashboardEmptyPropertySection({required this.onAddProperty});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final showEmpty = ref.watch(
+      permissionsProvider.select(
+        (a) =>
+            !a.isLoading &&
+            !a.hasError &&
+            (a.valueOrNull?.accessibleProperties.isEmpty ?? true),
+      ),
+    );
+    if (!showEmpty) return const SizedBox.shrink();
+
+    final c = context.designColors;
+    final t = context.designText;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: DesignSpacing.s16),
+      child: AppCard(
+        padding: const EdgeInsets.all(DesignSpacing.s16),
+        child: Row(
+          children: [
+            Container(
+              width: 42,
+              height: 42,
+              decoration: DesignRadii.decoration(
+                color: c.brandContainer,
+                radius: DesignRadii.chip,
+              ),
+              child: Icon(
+                CupertinoIcons.building_2_fill,
+                color: c.brandPrimary,
+                size: 20,
+              ),
+            ),
+            const SizedBox(width: DesignSpacing.s12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Set up your first property',
+                    style: t.bodyStrong.copyWith(color: c.textPrimary),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    'Add a Hostel, PG, Hotel or Stay to unlock live occupancy & rent tracking.',
+                    style: t.caption.copyWith(color: c.textSecondary),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: DesignSpacing.s8),
+            AppButton(
+              label: '+ Add',
+              size: AppButtonSize.compact,
+              onPressed: onAddProperty,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _DashboardActivitySection extends ConsumerWidget {
+  final ValueChanged<String> onNavigate;
+
+  const _DashboardActivitySection({required this.onNavigate});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final operationsResult = ref.watch(
+      dashboardNotifierProvider.select((s) => s.liveData.operations),
+    );
+    final alertsResult = ref.watch(
+      dashboardNotifierProvider.select((s) => s.liveData.alerts),
+    );
+
+    final activityLoading =
+        !operationsResult.hasData &&
+        !alertsResult.hasData &&
+        (operationsResult.isLoading || alertsResult.isLoading);
+    final activityFailed =
+        !operationsResult.hasData &&
+        !alertsResult.hasData &&
+        operationsResult.hasError &&
+        alertsResult.hasError;
+
+    if (activityLoading) {
+      return const SkeletonLoader.card(lines: 3);
+    }
+    if (activityFailed) {
+      return ErrorState(
+        title: "Today's Activity Unavailable",
+        message:
+            operationsResult.errorMessage ??
+            alertsResult.errorMessage ??
+            'Could not load operational activity.',
+        retryLabel: 'Retry Activity',
+        onRetry: () {
+          final notifier = ref.read(dashboardNotifierProvider.notifier);
+          notifier.retrySection(DashboardSectionKey.operations);
+          notifier.retrySection(DashboardSectionKey.alerts);
+        },
+      );
+    }
+    return TodaysActivityFeed(
+          operations: operationsResult.data,
+          alerts: alertsResult.data ?? const [],
+          onNavigate: onNavigate,
+        )
+        .animate()
+        .fadeIn(duration: 340.ms, delay: 110.ms, curve: Curves.easeOut)
+        .slideY(begin: 0.04, end: 0, duration: 340.ms);
+  }
+}
+
+class _DashboardPulseSection extends ConsumerWidget {
+  final VoidCallback onSeeAllTap;
+
+  const _DashboardPulseSection({required this.onSeeAllTap});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final overviewResult = ref.watch(
+      dashboardNotifierProvider.select((s) => s.liveData.overview),
+    );
+    final operationsResult = ref.watch(
+      dashboardNotifierProvider.select((s) => s.liveData.operations),
+    );
+
+    final pulseLoading =
+        !overviewResult.hasData &&
+        !operationsResult.hasData &&
+        (overviewResult.isLoading || operationsResult.isLoading);
+
+    if (pulseLoading) {
+      return const SkeletonLoader.card(lines: 2);
+    }
+    return BookingsOccupancyPulse(
+          overview: overviewResult.data,
+          operations: operationsResult.data,
+          onSeeAllTap: onSeeAllTap,
+        )
+        .animate()
+        .fadeIn(duration: 340.ms, delay: 150.ms, curve: Curves.easeOut)
+        .slideY(begin: 0.04, end: 0, duration: 340.ms);
+  }
+}
+
+class _DashboardAnalyticsSection extends ConsumerWidget {
+  final VoidCallback onUpgradeTap;
+
+  const _DashboardAnalyticsSection({required this.onUpgradeTap});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final revenueTrendsResult = ref.watch(
+      dashboardNotifierProvider.select((s) => s.liveData.revenueTrends),
+    );
+    final occupancyResult = ref.watch(
+      dashboardNotifierProvider.select((s) => s.liveData.occupancyAnalytics),
+    );
+    final guestResult = ref.watch(
+      dashboardNotifierProvider.select((s) => s.liveData.guestAnalytics),
+    );
+
+    return SecondaryAnalyticsSection(
+          revenueTrendsResult: revenueTrendsResult,
+          occupancyResult: occupancyResult,
+          guestResult: guestResult,
+          onUpgradeTap: onUpgradeTap,
+          onRetryRevenue: () => ref
+              .read(dashboardNotifierProvider.notifier)
+              .retrySection(DashboardSectionKey.revenueTrends),
+          onRetryOccupancy: () => ref
+              .read(dashboardNotifierProvider.notifier)
+              .retrySection(DashboardSectionKey.occupancyAnalytics),
+          onRetryGuest: () => ref
+              .read(dashboardNotifierProvider.notifier)
+              .retrySection(DashboardSectionKey.guestAnalytics),
+        )
+        .animate()
+        .fadeIn(duration: 360.ms, delay: 190.ms, curve: Curves.easeOut)
+        .slideY(begin: 0.04, end: 0, duration: 360.ms);
   }
 }
 

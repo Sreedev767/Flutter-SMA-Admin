@@ -11,11 +11,14 @@ import 'package:go_router/go_router.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:admin_app/core/adaptive/domain/entities/adaptive_enums.dart';
 import 'package:admin_app/core/application/app_initialization_service.dart';
 import 'package:admin_app/core/connectivity/connectivity_notifier.dart';
 import 'package:admin_app/core/connectivity/connectivity_status.dart';
 import 'package:admin_app/core/connectivity/i_connectivity_service.dart';
+import 'package:admin_app/core/router/shell_navigation.dart';
 import 'package:admin_app/core/security/inactivity_service.dart';
+import 'package:admin_app/core/security/permissions/permission_gate.dart';
 import 'package:admin_app/core/security/permissions/permissions_provider.dart';
 import 'package:admin_app/core/security/permissions/user_permissions_model.dart';
 import 'package:admin_app/core/storage/encrypted_workspace_cache.dart';
@@ -651,6 +654,162 @@ void main() {
         now = now.add(const Duration(minutes: 31));
         expect(service.checkInactivityOnResume(), isTrue);
         expect(timedOut, isTrue);
+      },
+    );
+  });
+
+  group('P1-4 — Memoized ShellNavigation & Granular PermissionGate', () {
+    test(
+      'ShellNavigation memoizes bottom tabs, sidebar, and quick actions so repeated rebuilds run 0 RoutePolicy evaluations',
+      () {
+        ShellNavigation.resetCacheForTesting();
+        final auth = AuthState.authenticated(
+          user: _ownerUser,
+          accessToken: 'tok',
+        );
+        const perms = AsyncData<UserPermissionsSummary?>(
+          UserPermissionsSummary(
+            userId: 10,
+            role: 'Admin',
+            isOwner: true,
+          ),
+        );
+
+        // Cold build evaluates RoutePolicy once.
+        final tabs1 = ShellNavigation.buildBottomTabs(
+          authState: auth,
+          permissionsAsync: perms,
+          activeRole: RoleType.admin,
+          propertyType: PropertyType.hostel,
+        );
+        final sidebar1 = ShellNavigation.buildSidebar(
+          authState: auth,
+          permissionsAsync: perms,
+          activeRole: RoleType.admin,
+          propertyType: PropertyType.hostel,
+        );
+        final actions1 = ShellNavigation.buildQuickActions(
+          authState: auth,
+          permissionsAsync: perms,
+          activeRole: RoleType.admin,
+        );
+        final evalsAfterColdBuild = ShellNavigation.routePolicyEvaluationCount;
+        expect(evalsAfterColdBuild, greaterThan(0));
+
+        // 30 repeated shell rebuilds with identical (permissions, role, propertyType) -> ZERO extra evaluations!
+        for (int i = 0; i < 30; i++) {
+          final t = ShellNavigation.buildBottomTabs(
+            authState: auth,
+            permissionsAsync: perms,
+            activeRole: RoleType.admin,
+            propertyType: PropertyType.hostel,
+          );
+          final s = ShellNavigation.buildSidebar(
+            authState: auth,
+            permissionsAsync: perms,
+            activeRole: RoleType.admin,
+            propertyType: PropertyType.hostel,
+          );
+          final a = ShellNavigation.buildQuickActions(
+            authState: auth,
+            permissionsAsync: perms,
+            activeRole: RoleType.admin,
+          );
+          expect(identical(t, tabs1), isTrue);
+          expect(identical(s, sidebar1), isTrue);
+          expect(identical(a, actions1), isTrue);
+        }
+        expect(
+          ShellNavigation.routePolicyEvaluationCount,
+          evalsAfterColdBuild,
+        );
+
+        // Changing permissions invalidates immediately and recomputes.
+        const restrictedPerms = AsyncData<UserPermissionsSummary?>(
+          UserPermissionsSummary(
+            userId: 10,
+            role: 'Staff',
+            isOwner: false,
+            menuPermissions: [
+              MenuPermissionItem(menuKey: 'booking', canView: true),
+            ],
+          ),
+        );
+        final restrictedTabs = ShellNavigation.buildBottomTabs(
+          authState: auth,
+          permissionsAsync: restrictedPerms,
+          activeRole: RoleType.receptionist,
+          propertyType: PropertyType.hostel,
+        );
+        expect(restrictedTabs.length, lessThan(tabs1.length));
+        expect(
+          ShellNavigation.routePolicyEvaluationCount,
+          greaterThan(evalsAfterColdBuild),
+        );
+      },
+    );
+
+    testWidgets(
+      'PermissionGate uses granular .select() and does not rebuild child when unrelated permission fields change',
+      (tester) async {
+        var childBuilds = 0;
+        final permsController = StateProvider<AsyncValue<UserPermissionsSummary?>>(
+          (_) => const AsyncData(
+            UserPermissionsSummary(
+              userId: 10,
+              role: 'Staff',
+              isOwner: false,
+              menuPermissions: [
+                MenuPermissionItem(menuKey: 'booking', canView: true),
+              ],
+            ),
+          ),
+        );
+
+        late WidgetRef capturedRef;
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              permissionsProvider.overrideWith(
+                (ref) => ref.watch(permsController).valueOrNull,
+              ),
+            ],
+            child: MaterialApp(
+              home: Consumer(
+                builder: (context, ref, _) {
+                  capturedRef = ref;
+                  return PermissionGate(
+                    menuKey: 'booking',
+                    child: Builder(
+                      builder: (_) {
+                        childBuilds++;
+                        return const Text('BOOKING_ALLOWED');
+                      },
+                    ),
+                  );
+                },
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('BOOKING_ALLOWED'), findsOneWidget);
+        final initialBuilds = childBuilds;
+
+        // Add unrelated permission (`assets.meals`): booking gate decision unchanged -> 0 child rebuilds!
+        capturedRef.read(permsController.notifier).state = const AsyncData(
+          UserPermissionsSummary(
+            userId: 10,
+            role: 'Staff',
+            isOwner: false,
+            menuPermissions: [
+              MenuPermissionItem(menuKey: 'booking', canView: true),
+              MenuPermissionItem(menuKey: 'assets.meals', canView: true),
+            ],
+          ),
+        );
+        await tester.pump();
+        expect(childBuilds, initialBuilds);
       },
     );
   });
