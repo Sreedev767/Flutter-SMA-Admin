@@ -68,12 +68,12 @@ enum PropertySubType {
     PropertySubType.stay => 'Whole Units · Stays & Camp Add-ons',
   };
 
-  /// Studio-lit minimalist 3D architectural render matching this property sub-type.
+  /// Transparent isometric architectural illustration matching this property sub-type.
   String get asset3dPath => switch (this) {
-    PropertySubType.hostel => 'assets/images/property/hostel_3d.jpg',
-    PropertySubType.pg => 'assets/images/property/pg_3d.jpg',
-    PropertySubType.hotel => 'assets/images/property/hotel_3d.jpg',
-    PropertySubType.stay => 'assets/images/property/stay_3d.jpg',
+    PropertySubType.hostel => 'assets/images/property/hostel_3d.png',
+    PropertySubType.pg => 'assets/images/property/pg_3d.png',
+    PropertySubType.hotel => 'assets/images/property/hotel_3d.png',
+    PropertySubType.stay => 'assets/images/property/stay_3d.png',
   };
 }
 

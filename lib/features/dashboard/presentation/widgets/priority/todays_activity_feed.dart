@@ -2,14 +2,14 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
-import '../../../../../core/design_system/design_system.dart';
+import '../../../../../core/design/design.dart';
 import '../../../infrastructure/dtos/dashboard_dtos.dart';
 
 class _FeedEntry {
   final String title;
   final String subtitle;
   final String badgeText;
-  final Color statusColor;
+  final DesignStatusToken tone;
   final IconData icon;
   final String route;
 
@@ -17,7 +17,7 @@ class _FeedEntry {
     required this.title,
     required this.subtitle,
     required this.badgeText,
-    required this.statusColor,
+    required this.tone,
     required this.icon,
     required this.route,
   });
@@ -36,15 +36,15 @@ class TodaysActivityFeed extends StatelessWidget {
     required this.onNavigate,
   });
 
-  List<_FeedEntry> _buildEntries() {
+  List<_FeedEntry> _buildEntries(DesignColorTokens c) {
     final entries = <_FeedEntry>[];
 
     for (final alert in alerts.take(4)) {
       final severity = alert.severity.toLowerCase();
-      final color = switch (severity) {
-        'high' || 'urgent' || 'critical' => AppColors.appleRed,
-        'medium' || 'warning' => AppColors.appleOrange,
-        _ => AppColors.appleBlue,
+      final tone = switch (severity) {
+        'high' || 'urgent' || 'critical' => c.danger,
+        'medium' || 'warning' => c.warning,
+        _ => c.info,
       };
       entries.add(
         _FeedEntry(
@@ -53,7 +53,7 @@ class TodaysActivityFeed extends StatelessWidget {
               ? alert.message
               : 'Requires attention today',
           badgeText: alert.count > 0 ? '${alert.count}' : severity.toUpperCase(),
-          statusColor: color,
+          tone: tone,
           icon: _iconForCategory(alert.category),
           route: _routeForCategory(alert.category, alert.route),
         ),
@@ -65,17 +65,17 @@ class TodaysActivityFeed extends StatelessWidget {
       for (final act in ops.activities.take(4)) {
         final lowerCat = act.category.toLowerCase();
         final lowerStatus = act.status.toLowerCase();
-        final color = lowerCat.contains('out')
-            ? AppColors.appleOrange
+        final tone = lowerCat.contains('out')
+            ? c.warning
             : (lowerStatus.contains('complete') || lowerStatus.contains('in')
-                  ? AppColors.appleGreen
-                  : AppColors.appleBlue);
+                  ? c.success
+                  : c.info);
         entries.add(
           _FeedEntry(
             title: act.title,
             subtitle: act.subtitle,
             badgeText: act.timestamp.isNotEmpty ? act.timestamp : act.status,
-            statusColor: color,
+            tone: tone,
             icon: _iconForCategory(lowerCat),
             route: _routeForCategory(lowerCat, act.route),
           ),
@@ -93,7 +93,7 @@ class TodaysActivityFeed extends StatelessWidget {
               title: "Today's Check-Ins",
               subtitle: '${ops.todayCheckInsCount} scheduled arrivals',
               badgeText: '${ops.todayCheckInsCount}',
-              statusColor: AppColors.appleGreen,
+              tone: c.success,
               icon: CupertinoIcons.arrow_down_left,
               route: '/bookings',
             ),
@@ -105,7 +105,7 @@ class TodaysActivityFeed extends StatelessWidget {
               title: "Today's Check-Outs",
               subtitle: '${ops.todayCheckOutsCount} scheduled departures',
               badgeText: '${ops.todayCheckOutsCount}',
-              statusColor: AppColors.appleOrange,
+              tone: c.warning,
               icon: CupertinoIcons.arrow_up_right,
               route: '/bookings',
             ),
@@ -117,7 +117,7 @@ class TodaysActivityFeed extends StatelessWidget {
               title: 'Pending Housekeeping Tasks',
               subtitle: '${ops.pendingCleaningTasks} rooms awaiting turnover',
               badgeText: '${ops.pendingCleaningTasks}',
-              statusColor: AppColors.appleBlue,
+              tone: c.info,
               icon: CupertinoIcons.sparkles,
               route: '/staff/tasks',
             ),
@@ -165,18 +165,9 @@ class TodaysActivityFeed extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final primaryText = isDark
-        ? AppColors.darkTextPrimary
-        : AppColors.lightTextPrimary;
-    final secondaryText = isDark
-        ? AppColors.darkTextSecondary
-        : AppColors.lightTextSecondary;
-    final separatorColor = isDark
-        ? AppColors.darkSeparator
-        : AppColors.lightGroupedSeparator;
-
-    final entries = _buildEntries();
+    final c = context.designColors;
+    final t = context.designText;
+    final entries = _buildEntries(c);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -184,64 +175,65 @@ class TodaysActivityFeed extends StatelessWidget {
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            Text(
-              "Today's Activity",
-              style: TextStyle(
-                fontSize: 18,
-                fontWeight: FontWeight.w700,
-                letterSpacing: -0.4,
-                color: primaryText,
+            Expanded(
+              child: Text(
+                "Today's Activity",
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: t.title.copyWith(color: c.textPrimary),
               ),
             ),
-            if (entries.isNotEmpty)
+            if (entries.isNotEmpty) ...[
+              const SizedBox(width: DesignSpacing.s8),
               Text(
                 '${entries.length} live updates',
-                style: TextStyle(
+                style: t.caption.copyWith(
                   fontSize: 12.5,
                   fontWeight: FontWeight.w600,
-                  color: secondaryText,
+                  color: c.textSecondary,
                 ),
               ),
+            ],
           ],
         ),
         const SizedBox(height: 10),
         if (entries.isEmpty)
-          IosG2Card(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 18),
+          AppCard(
+            padding: const EdgeInsets.symmetric(
+              horizontal: DesignSpacing.s16,
+              vertical: 18,
+            ),
             child: Row(
               children: [
                 Container(
                   width: 38,
                   height: 38,
                   decoration: BoxDecoration(
-                    color: AppColors.appleGreen.withValues(
-                      alpha: isDark ? 0.20 : 0.12,
-                    ),
+                    color: c.success.background,
                     shape: BoxShape.circle,
                   ),
-                  child: const Icon(
+                  child: Icon(
                     CupertinoIcons.checkmark_seal_fill,
                     size: 19,
-                    color: AppColors.appleGreen,
+                    color: c.success.accent,
                   ),
                 ),
-                const SizedBox(width: 12),
+                const SizedBox(width: DesignSpacing.s12),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
                         'All caught up for today',
-                        style: TextStyle(
-                          fontSize: 14.5,
-                          fontWeight: FontWeight.w600,
-                          color: primaryText,
-                        ),
+                        style: t.bodyStrong.copyWith(color: c.textPrimary),
                       ),
                       const SizedBox(height: 2),
                       Text(
                         'No overdue alerts or pending operational tasks right now.',
-                        style: TextStyle(fontSize: 12.5, color: secondaryText),
+                        style: t.caption.copyWith(
+                          fontSize: 12.5,
+                          color: c.textSecondary,
+                        ),
                       ),
                     ],
                   ),
@@ -250,8 +242,8 @@ class TodaysActivityFeed extends StatelessWidget {
             ),
           )
         else
-          IosG2Card(
-            padding: const EdgeInsets.symmetric(vertical: 4),
+          AppCard(
+            padding: const EdgeInsets.symmetric(vertical: DesignSpacing.s4),
             child: Column(
               children: [
                 for (int i = 0; i < entries.length; i++) ...[
@@ -262,8 +254,8 @@ class TodaysActivityFeed extends StatelessWidget {
                     },
                     child: Padding(
                       padding: const EdgeInsets.symmetric(
-                        horizontal: 16,
-                        vertical: 12,
+                        horizontal: DesignSpacing.s16,
+                        vertical: DesignSpacing.s12,
                       ),
                       child: Row(
                         children: [
@@ -271,11 +263,11 @@ class TodaysActivityFeed extends StatelessWidget {
                             width: 9,
                             height: 9,
                             decoration: BoxDecoration(
-                              color: entries[i].statusColor,
+                              color: entries[i].tone.accent,
                               shape: BoxShape.circle,
                             ),
                           ),
-                          const SizedBox(width: 12),
+                          const SizedBox(width: DesignSpacing.s12),
                           Expanded(
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
@@ -284,11 +276,8 @@ class TodaysActivityFeed extends StatelessWidget {
                                   entries[i].title,
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    fontSize: 14.5,
-                                    fontWeight: FontWeight.w600,
-                                    letterSpacing: -0.2,
-                                    color: primaryText,
+                                  style: t.bodyStrong.copyWith(
+                                    color: c.textPrimary,
                                   ),
                                 ),
                                 const SizedBox(height: 2),
@@ -296,41 +285,40 @@ class TodaysActivityFeed extends StatelessWidget {
                                   entries[i].subtitle,
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
+                                  style: t.caption.copyWith(
                                     fontSize: 12.5,
-                                    color: secondaryText,
+                                    color: c.textSecondary,
                                   ),
                                 ),
                               ],
                             ),
                           ),
-                          const SizedBox(width: 8),
+                          const SizedBox(width: DesignSpacing.s8),
                           if (entries[i].badgeText.isNotEmpty)
                             Container(
                               padding: const EdgeInsets.symmetric(
-                                horizontal: 8,
+                                horizontal: DesignSpacing.s8,
                                 vertical: 3,
                               ),
-                              decoration: AppShapes.decoration(
-                                color: entries[i].statusColor.withValues(
-                                  alpha: isDark ? 0.18 : 0.10,
-                                ),
-                                radius: 8,
+                              decoration: DesignRadii.decoration(
+                                color: entries[i].tone.background,
+                                radius: DesignSpacing.s8,
+                                borderColor: entries[i].tone.border,
                               ),
                               child: Text(
                                 entries[i].badgeText,
-                                style: TextStyle(
+                                style: t.caption.copyWith(
                                   fontSize: 11,
                                   fontWeight: FontWeight.w700,
-                                  color: entries[i].statusColor,
-                                ),
+                                  color: entries[i].tone.foreground,
+                                ).tabular,
                               ),
                             ),
                           const SizedBox(width: 6),
                           Icon(
                             CupertinoIcons.chevron_right,
                             size: 14,
-                            color: secondaryText,
+                            color: c.textSecondary,
                           ),
                         ],
                       ),
@@ -339,7 +327,7 @@ class TodaysActivityFeed extends StatelessWidget {
                   if (i < entries.length - 1)
                     Padding(
                       padding: const EdgeInsets.only(left: 37),
-                      child: Container(height: 0.5, color: separatorColor),
+                      child: Container(height: 0.5, color: c.divider),
                     ),
                 ],
               ],

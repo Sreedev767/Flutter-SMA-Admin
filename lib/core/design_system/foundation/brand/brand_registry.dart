@@ -6,7 +6,7 @@ abstract class BrandRegistry {
   static const BrandConfig dorminBrand = BrandConfig(
     id: 'dormin',
     name: 'DormIn',
-    logoAsset: 'assets/images/property/workspace_3d.jpg',
+    logoAsset: 'assets/images/property/hostel_3d.png',
     primaryColor: Color(0xFFE11D48),
     secondaryColor: Color(0xFFBE123C),
     accentColor: Color(0xFF0F172A),
@@ -16,7 +16,7 @@ abstract class BrandRegistry {
   static const BrandConfig hotelEdition = BrandConfig(
     id: 'hotel',
     name: 'DormIn Hotel Edition',
-    logoAsset: 'assets/images/property/hotel_3d.jpg',
+    logoAsset: 'assets/images/property/hotel_3d.png',
     primaryColor: Color(0xFF0F172A),
     secondaryColor: Color(0xFF334155),
     accentColor: Color(0xFFD4A046),
@@ -26,7 +26,7 @@ abstract class BrandRegistry {
   static const BrandConfig hostelEdition = BrandConfig(
     id: 'hostel',
     name: 'DormIn Hostel Edition',
-    logoAsset: 'assets/images/property/hostel_3d.jpg',
+    logoAsset: 'assets/images/property/hostel_3d.png',
     primaryColor: Color(0xFFE11D48),
     secondaryColor: Color(0xFFBE123C),
     accentColor: Color(0xFF059669),
@@ -36,7 +36,7 @@ abstract class BrandRegistry {
   static const BrandConfig corporateEdition = BrandConfig(
     id: 'corporate',
     name: 'DormIn Stay Edition',
-    logoAsset: 'assets/images/property/stay_3d.jpg',
+    logoAsset: 'assets/images/property/stay_3d.png',
     primaryColor: Color(0xFFE11D48),
     secondaryColor: Color(0xFF0F172A),
     accentColor: Color(0xFF0EA5E9),

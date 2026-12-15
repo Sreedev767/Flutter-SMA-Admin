@@ -1,8 +1,7 @@
 import 'package:flutter/cupertino.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
-import '../../../../../core/design_system/design_system.dart';
+import '../../../../../core/design/design.dart';
 import '../../../../../core/utils/currency_formatter.dart';
 import '../../../infrastructure/dtos/dashboard_dtos.dart';
 
@@ -22,13 +21,8 @@ class BookingsOccupancyPulse extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final primaryText = isDark
-        ? AppColors.darkTextPrimary
-        : AppColors.lightTextPrimary;
-    final secondaryText = isDark
-        ? AppColors.darkTextSecondary
-        : AppColors.lightTextSecondary;
+    final c = context.designColors;
+    final t = context.designText;
 
     final bookings = operations?.upcomingBookings ?? const [];
     final arrivals =
@@ -43,39 +37,45 @@ class BookingsOccupancyPulse extends StatelessWidget {
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            Text(
-              'Bookings & Occupancy Pulse',
-              style: TextStyle(
-                fontSize: 18,
-                fontWeight: FontWeight.w700,
-                letterSpacing: -0.4,
-                color: primaryText,
+            Flexible(
+              child: Text(
+                'Bookings & Occupancy Pulse',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: t.title.copyWith(color: c.textPrimary),
               ),
             ),
-            GestureDetector(
-              onTap: () {
-                HapticFeedback.selectionClick();
-                onSeeAllTap();
-              },
-              behavior: HitTestBehavior.opaque,
-              child: const Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    'See All',
-                    style: TextStyle(
-                      fontSize: 13.5,
-                      fontWeight: FontWeight.w600,
-                      color: AppColors.brandRose,
-                    ),
+            const SizedBox(width: DesignSpacing.s8),
+            Semantics(
+              button: true,
+              label: 'See All Bookings',
+              child: GestureDetector(
+                onTap: () {
+                  HapticFeedback.selectionClick();
+                  onSeeAllTap();
+                },
+                behavior: HitTestBehavior.opaque,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 6),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        'See All',
+                        style: t.labelCompact.copyWith(
+                          fontSize: 13.5,
+                          color: c.brandText,
+                        ),
+                      ),
+                      const SizedBox(width: 2),
+                      Icon(
+                        CupertinoIcons.chevron_right,
+                        size: 14,
+                        color: c.brandText,
+                      ),
+                    ],
                   ),
-                  SizedBox(width: 2),
-                  Icon(
-                    CupertinoIcons.chevron_right,
-                    size: 14,
-                    color: AppColors.brandRose,
-                  ),
-                ],
+                ),
               ),
             ),
           ],
@@ -88,7 +88,7 @@ class BookingsOccupancyPulse extends StatelessWidget {
             Expanded(
               child: _PulseSummaryCard(
                 icon: CupertinoIcons.calendar_badge_plus,
-                color: AppColors.appleBlue,
+                color: c.info.accent,
                 label: 'Active',
                 value: '$activeBookings',
                 onTap: onSeeAllTap,
@@ -98,7 +98,7 @@ class BookingsOccupancyPulse extends StatelessWidget {
             Expanded(
               child: _PulseSummaryCard(
                 icon: CupertinoIcons.arrow_down_left,
-                color: AppColors.appleGreen,
+                color: c.success.accent,
                 label: 'Check-Ins',
                 value: '$arrivals',
                 onTap: onSeeAllTap,
@@ -108,7 +108,7 @@ class BookingsOccupancyPulse extends StatelessWidget {
             Expanded(
               child: _PulseSummaryCard(
                 icon: CupertinoIcons.arrow_up_right,
-                color: AppColors.appleOrange,
+                color: c.warning.accent,
                 label: 'Check-Outs',
                 value: '$departures',
                 onTap: onSeeAllTap,
@@ -118,7 +118,7 @@ class BookingsOccupancyPulse extends StatelessWidget {
         ),
 
         if (bookings.isNotEmpty) ...[
-          const SizedBox(height: 12),
+          const SizedBox(height: DesignSpacing.s12),
           ...bookings.take(3).map((b) {
             final roomText = [
               if (b.roomNumber.isNotEmpty) 'Room ${b.roomNumber}',
@@ -126,10 +126,11 @@ class BookingsOccupancyPulse extends StatelessWidget {
             ].join(' · ');
 
             final isDue = b.dueAmount > 0;
+            final statusTone = _statusTone(c, b.status);
             return Padding(
               padding: const EdgeInsets.only(bottom: 10),
-              child: IosG2Card(
-                cornerRadius: AppShapes.tileRadius,
+              child: AppCard(
+                radius: DesignRadii.tile,
                 padding: const EdgeInsets.all(14),
                 onTap: () {
                   HapticFeedback.lightImpact();
@@ -140,19 +141,17 @@ class BookingsOccupancyPulse extends StatelessWidget {
                     Container(
                       width: 40,
                       height: 40,
-                      decoration: AppShapes.decoration(
-                        color: isDark
-                            ? AppColors.darkElevatedSurface
-                            : AppColors.lightBackground,
-                        radius: 12,
+                      decoration: DesignRadii.decoration(
+                        color: c.surfaceSecondary,
+                        radius: DesignRadii.chip,
                       ),
-                      child: const Icon(
+                      child: Icon(
                         CupertinoIcons.person_fill,
                         size: 18,
-                        color: AppColors.brandRose,
+                        color: c.brandPrimary,
                       ),
                     ),
-                    const SizedBox(width: 12),
+                    const SizedBox(width: DesignSpacing.s12),
                     Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
@@ -161,11 +160,9 @@ class BookingsOccupancyPulse extends StatelessWidget {
                             b.guestName,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
+                            style: t.bodyStrong.copyWith(
                               fontSize: 15,
-                              fontWeight: FontWeight.w600,
-                              letterSpacing: -0.2,
-                              color: primaryText,
+                              color: c.textPrimary,
                             ),
                           ),
                           const SizedBox(height: 2),
@@ -177,46 +174,45 @@ class BookingsOccupancyPulse extends StatelessWidget {
                                       : b.status),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
+                            style: t.caption.copyWith(
                               fontSize: 12.5,
-                              color: secondaryText,
+                              color: c.textSecondary,
                             ),
                           ),
                         ],
                       ),
                     ),
-                    const SizedBox(width: 8),
+                    const SizedBox(width: DesignSpacing.s8),
                     Column(
                       crossAxisAlignment: CrossAxisAlignment.end,
                       children: [
                         Container(
                           padding: const EdgeInsets.symmetric(
-                            horizontal: 8,
+                            horizontal: DesignSpacing.s8,
                             vertical: 3,
                           ),
-                          decoration: AppShapes.decoration(
-                            color: _statusColor(b.status).withValues(
-                              alpha: isDark ? 0.2 : 0.12,
-                            ),
-                            radius: 8,
+                          decoration: DesignRadii.decoration(
+                            color: statusTone.background,
+                            radius: DesignSpacing.s8,
+                            borderColor: statusTone.border,
                           ),
                           child: Text(
                             b.status,
-                            style: TextStyle(
+                            style: t.caption.copyWith(
                               fontSize: 11,
                               fontWeight: FontWeight.w700,
-                              color: _statusColor(b.status),
+                              color: statusTone.foreground,
                             ),
                           ),
                         ),
                         if (isDue) ...[
-                          const SizedBox(height: 4),
+                          const SizedBox(height: DesignSpacing.s4),
                           Text(
                             'Due ${CurrencyFormatter.compact(b.dueAmount)}',
-                            style: const TextStyle(
+                            style: t.moneyCaption.copyWith(
                               fontSize: 11.5,
                               fontWeight: FontWeight.w700,
-                              color: AppColors.appleRed,
+                              color: c.danger.foreground,
                             ),
                           ),
                         ],
@@ -232,18 +228,18 @@ class BookingsOccupancyPulse extends StatelessWidget {
     );
   }
 
-  Color _statusColor(String status) {
+  DesignStatusToken _statusTone(DesignColorTokens c, String status) {
     final s = status.toLowerCase();
     if (s.contains('in') || s.contains('active') || s.contains('confirm')) {
-      return AppColors.appleGreen;
+      return c.success;
     }
     if (s.contains('pending') || s.contains('notice')) {
-      return AppColors.appleOrange;
+      return c.warning;
     }
     if (s.contains('cancel') || s.contains('overdue')) {
-      return AppColors.appleRed;
+      return c.danger;
     }
-    return AppColors.appleBlue;
+    return c.info;
   }
 }
 
@@ -264,10 +260,11 @@ class _PulseSummaryCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    return IosG2Card(
-      cornerRadius: AppShapes.tileRadius,
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+    final c = context.designColors;
+    final t = context.designText;
+    return AppCard(
+      radius: DesignRadii.tile,
+      padding: const EdgeInsets.all(DesignSpacing.s12),
       onTap: () {
         HapticFeedback.lightImpact();
         onTap();
@@ -276,16 +273,13 @@ class _PulseSummaryCard extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Icon(icon, size: 17, color: color),
-          const SizedBox(height: 8),
+          const SizedBox(height: DesignSpacing.s8),
           Text(
             value,
-            style: TextStyle(
-              fontSize: 20,
+            style: t.moneyTitle.copyWith(
               fontWeight: FontWeight.w800,
               letterSpacing: -0.5,
-              color: isDark
-                  ? AppColors.darkTextPrimary
-                  : AppColors.lightTextPrimary,
+              color: c.textPrimary,
             ),
           ),
           const SizedBox(height: 2),
@@ -293,12 +287,9 @@ class _PulseSummaryCard extends StatelessWidget {
             label,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: TextStyle(
+            style: t.caption.copyWith(
               fontSize: 11.5,
-              fontWeight: FontWeight.w500,
-              color: isDark
-                  ? AppColors.darkTextSecondary
-                  : AppColors.lightTextSecondary,
+              color: c.textSecondary,
             ),
           ),
         ],

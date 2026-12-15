@@ -19,6 +19,7 @@ class BottomSheetScaffold extends StatelessWidget {
   final bool showCloseButton;
   final VoidCallback? onClose;
   final double maxHeightFactor;
+  final bool expandToMaxHeight;
   final bool scrollable;
   final EdgeInsetsGeometry bodyPadding;
 
@@ -32,6 +33,7 @@ class BottomSheetScaffold extends StatelessWidget {
     this.showCloseButton = true,
     this.onClose,
     this.maxHeightFactor = 0.90,
+    this.expandToMaxHeight = false,
     this.scrollable = true,
     this.bodyPadding = const EdgeInsets.fromLTRB(
       DesignSpacing.s16,
@@ -60,6 +62,7 @@ class BottomSheetScaffold extends StatelessWidget {
               maxHeight: screenHeight * maxHeightFactor,
             ),
             child: Container(
+              height: expandToMaxHeight ? screenHeight * maxHeightFactor : null,
               decoration: ShapeDecoration(
                 color: c.surface,
                 shape: DesignRadii.sheetShape(
@@ -68,7 +71,9 @@ class BottomSheetScaffold extends StatelessWidget {
                 shadows: DesignElevation.floating(isDark: c.isDark),
               ),
               child: Column(
-                mainAxisSize: MainAxisSize.min,
+                mainAxisSize: expandToMaxHeight
+                    ? MainAxisSize.max
+                    : MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   // Drag handle
@@ -159,6 +164,7 @@ class BottomSheetScaffold extends StatelessWidget {
 
                   // Scrollable / Flexible Body
                   Flexible(
+                    fit: expandToMaxHeight ? FlexFit.tight : FlexFit.loose,
                     child: scrollable
                         ? SingleChildScrollView(
                             padding: bodyPadding,
@@ -199,6 +205,7 @@ Future<T?> showDesignBottomSheet<T>({
   bool enableDrag = true,
   bool scrollable = true,
   double maxHeightFactor = 0.90,
+  bool expandToMaxHeight = false,
 }) {
   final c = context.designColors;
   return showModalBottomSheet<T>(
@@ -214,6 +221,7 @@ Future<T?> showDesignBottomSheet<T>({
       leading: leading,
       scrollable: scrollable,
       maxHeightFactor: maxHeightFactor,
+      expandToMaxHeight: expandToMaxHeight,
       body: bodyBuilder(sheetCtx),
       footer: footerBuilder?.call(sheetCtx),
     ),

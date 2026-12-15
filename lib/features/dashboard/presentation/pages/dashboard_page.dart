@@ -10,7 +10,7 @@ import 'package:go_router/go_router.dart';
 import '../../../../core/adaptive/domain/entities/property_feature_config.dart';
 import '../../../../core/adaptive/domain/policies/permission_policy.dart';
 import '../../../../core/connectivity/connectivity_guard.dart';
-import '../../../../core/design_system/design_system.dart';
+import '../../../../core/design/design.dart';
 import '../../../../core/security/permissions/permissions_provider.dart';
 import '../../../../core/security/permissions/user_permissions_model.dart';
 import '../../../authentication/application/auth_notifier.dart';
@@ -22,7 +22,7 @@ import '../widgets/navigation/floating_bottom_nav.dart';
 import '../widgets/priority/bookings_occupancy_pulse.dart';
 import '../widgets/priority/dashboard_skeleton_loader.dart';
 import '../widgets/priority/dashboard_top_header.dart';
-import '../widgets/priority/isometric_3d_building.dart';
+import '../widgets/priority/property_isometric_hero.dart';
 import '../widgets/priority/priority_quick_actions_grid.dart';
 import '../widgets/priority/property_setup_sheet.dart';
 import '../widgets/priority/secondary_analytics_section.dart';
@@ -33,7 +33,7 @@ import '../widgets/staff_my_today_view.dart';
 /// Ordered strictly by Owner/Staff daily workflow:
 /// 1. Minimal iOS Top Header (Active Property Switcher + Single Notifications Bell -> `/notifications`)
 /// 2. Pull-to-Refresh with Tactical 6-Chamber Revolver Cylinder Reload Animation
-/// 3. Owner/Manager: Split KPI + 3D Property Hero, Quick Actions, Activity Feed & Analytics
+/// 3. Owner/Manager: Split KPI + Isometric Property Hero, Quick Actions, Activity Feed & Analytics
 ///    Operational Staff: Focused "My Today" workspace with linked/unlinked staff profile handling
 class DashboardPage extends ConsumerStatefulWidget {
   const DashboardPage({super.key});
@@ -105,23 +105,25 @@ class _DashboardPageState extends ConsumerState<DashboardPage> {
       return const SizedBox.shrink();
     }
 
+    final c = context.designColors;
+    final t = context.designText;
+    final pillBg = c.isDark ? c.surfaceElevated : c.surfaceInverse;
+    final pillFg = c.isDark ? c.textPrimary : c.textInverse;
+
     return Container(
       alignment: Alignment.center,
-      padding: const EdgeInsets.symmetric(horizontal: 16),
+      padding: const EdgeInsets.symmetric(horizontal: DesignSpacing.s16),
       child: Opacity(
         opacity: (progress * 1.4).clamp(0.0, 1.0),
         child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+          padding: const EdgeInsets.symmetric(
+            horizontal: 14,
+            vertical: DesignSpacing.s8,
+          ),
           decoration: BoxDecoration(
-            color: const Color(0xFF0F172A),
+            color: pillBg,
             borderRadius: BorderRadius.circular(18),
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black.withValues(alpha: 0.16),
-                blurRadius: 14,
-                offset: const Offset(0, 6),
-              ),
-            ],
+            boxShadow: DesignElevation.md(isDark: c.isDark),
           ),
           child: Row(
             mainAxisSize: MainAxisSize.min,
@@ -133,6 +135,12 @@ class _DashboardPageState extends ConsumerState<DashboardPage> {
                   painter: _RevolverCylinderPainter(
                     loadedChambers: loadedChambers,
                     rotationRadians: rotationAngle,
+                    bodyColor: Color.lerp(pillBg, pillFg, 0.08)!,
+                    rimColor: pillFg.withValues(alpha: 0.24),
+                    loadedColor: c.brandPrimary,
+                    emptyColor: c.background.withValues(alpha: 0.55),
+                    primerColor: c.statusDue.accent,
+                    hubColor: pillFg.withValues(alpha: 0.70),
                   ),
                 ),
               ),
@@ -143,8 +151,8 @@ class _DashboardPageState extends ConsumerState<DashboardPage> {
                 children: [
                   Text(
                     statusLabel,
-                    style: const TextStyle(
-                      color: Colors.white,
+                    style: t.caption.copyWith(
+                      color: pillFg,
                       fontSize: 11.5,
                       fontWeight: FontWeight.w700,
                       letterSpacing: -0.1,
@@ -162,10 +170,10 @@ class _DashboardPageState extends ConsumerState<DashboardPage> {
                         decoration: BoxDecoration(
                           color: loaded
                               ? (refreshState == RefreshIndicatorMode.done
-                                    ? AppColors.appleGreen
-                                    : AppColors.brandRose)
-                              : Colors.white24,
-                          borderRadius: BorderRadius.circular(4),
+                                    ? c.success.accent
+                                    : c.brandPrimary)
+                              : pillFg.withValues(alpha: 0.24),
+                          borderRadius: BorderRadius.circular(DesignSpacing.s4),
                         ),
                       );
                     }),
@@ -265,17 +273,18 @@ class _DashboardPageState extends ConsumerState<DashboardPage> {
         if (!mounted) return;
 
         // Fail CLOSED if room inventory could not be verified.
+        final c = context.designColors;
         if (!overviewHasRooms &&
             (!liveRoomsState.hasLoaded ||
                 liveRoomsState.propertyId != propertyId ||
                 liveRoomsState.errorMessage != null)) {
           ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text(
+            SnackBar(
+              content: const Text(
                 'Could not verify existing rooms right now. Floors were not modified to protect room-floor links.',
               ),
               behavior: SnackBarBehavior.floating,
-              backgroundColor: AppColors.appleRed,
+              backgroundColor: c.danger.accent,
             ),
           );
           return;
@@ -300,14 +309,16 @@ class _DashboardPageState extends ConsumerState<DashboardPage> {
               floorNames: floors,
             );
         if (!mounted) return;
+        final snackColors = context.designColors;
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
               err ?? '${floors.length} floors saved for your property.',
             ),
             behavior: SnackBarBehavior.floating,
-            backgroundColor:
-                err != null ? AppColors.appleRed : AppColors.appleGreen,
+            backgroundColor: err != null
+                ? snackColors.danger.accent
+                : snackColors.success.accent,
           ),
         );
       },
@@ -321,14 +332,16 @@ class _DashboardPageState extends ConsumerState<DashboardPage> {
               createdBy: userId,
             );
         if (!mounted) return res.error == null;
+        final snackColors = context.designColors;
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
               res.error ?? 'Room category "${cat.name}" saved.',
             ),
             behavior: SnackBarBehavior.floating,
-            backgroundColor:
-                res.error != null ? AppColors.appleRed : AppColors.appleGreen,
+            backgroundColor: res.error != null
+                ? snackColors.danger.accent
+                : snackColors.success.accent,
           ),
         );
         return res.error == null;
@@ -337,24 +350,17 @@ class _DashboardPageState extends ConsumerState<DashboardPage> {
   }
 
   Widget _buildSplitKpiAnd3DShowcase({
+    required BuildContext context,
     required DashboardOverviewDto? overview,
     required AccessiblePropertyItem? activeProperty,
     required PropertySubType subType,
     required String fallbackName,
-    required bool isDark,
+    required int liveFloorCount,
     required bool multiPropertyEnabled,
     required double horizontalPadding,
   }) {
-    final surface = isDark ? AppColors.darkSurface : Colors.white;
-    final dividerColor = isDark
-        ? AppColors.darkSeparator
-        : const Color(0xFFF1F5F9);
-    final primaryText = isDark
-        ? AppColors.darkTextPrimary
-        : AppColors.lightTextPrimary;
-    final secondaryText = isDark
-        ? AppColors.darkTextSecondary
-        : AppColors.lightTextSecondary;
+    final c = context.designColors;
+    final t = context.designText;
 
     final revenue = overview?.monthlyRevenue ?? 0.0;
     final expenses = overview?.totalExpenses ?? 0.0;
@@ -362,25 +368,24 @@ class _DashboardPageState extends ConsumerState<DashboardPage> {
     final occupied = overview?.occupiedBeds ?? 0;
     final totalBeds = overview?.totalBeds ?? 0;
     final isSoldOut = totalBeds > 0 && occupied >= totalBeds;
-    final archetypeSubtitle = switch (subType) {
-      PropertySubType.hostel => '${subType.displayLabel} · 4F',
-      PropertySubType.hotel => '${subType.displayLabel} · Tower',
-      PropertySubType.pg => '${subType.displayLabel} · 7F',
-      PropertySubType.stay => '${subType.displayLabel} · Glamp',
-    };
+    // DS-08: never show hardcoded fake floor counts like 'Hostel · 4F' or 'PG · 7F'.
+    final archetypeSubtitle = liveFloorCount > 0
+        ? '${subType.displayLabel} · ${liveFloorCount}F'
+        : subType.displayLabel;
 
     return Container(
+      key: const Key('home_hero_showcase'),
       padding: EdgeInsets.fromLTRB(
         horizontalPadding,
-        16,
+        DesignSpacing.s16,
         horizontalPadding,
         14,
       ),
       decoration: BoxDecoration(
-        color: surface,
+        color: c.surface,
         border: Border(
-          top: BorderSide(color: dividerColor, width: 1),
-          bottom: BorderSide(color: dividerColor, width: 1),
+          top: BorderSide(color: c.divider, width: 1),
+          bottom: BorderSide(color: c.divider, width: 1),
         ),
       ),
       child: Column(
@@ -400,39 +405,36 @@ class _DashboardPageState extends ConsumerState<DashboardPage> {
                         children: [
                           Text(
                             'Net Collection',
-                            style: TextStyle(
-                              color: secondaryText,
-                              fontSize: 12,
+                            style: t.caption.copyWith(
+                              color: c.textSecondary,
                               fontWeight: FontWeight.w600,
                               letterSpacing: -0.1,
                             ),
                           ),
-                          const SizedBox(height: 4),
+                          const SizedBox(height: DesignSpacing.s4),
                           Text(
                             _formatCompactInr(revenue),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              color: primaryText,
+                            style: t.moneyDisplay.copyWith(
+                              color: c.textPrimary,
                               fontSize: 30,
-                              fontWeight: FontWeight.w800,
                               letterSpacing: -0.9,
                             ),
                           ),
                           const SizedBox(height: 2),
                           Text(
                             '${_formatCompactInr(revenue - expenses)} net cash',
-                            style: const TextStyle(
-                              color: Color(0xFF059669),
+                            style: t.moneyCaption.copyWith(
+                              color: c.statusPaid.foreground,
                               fontSize: 12,
-                              fontWeight: FontWeight.w600,
                             ),
                           ),
                         ],
                       ),
                     ),
-                    const SizedBox(height: 12),
-                    Divider(height: 1, thickness: 1, color: dividerColor),
+                    const SizedBox(height: DesignSpacing.s12),
+                    Divider(height: 1, thickness: 1, color: c.divider),
                     const SizedBox(height: 10),
                     Row(
                       children: [
@@ -444,35 +446,34 @@ class _DashboardPageState extends ConsumerState<DashboardPage> {
                               children: [
                                 Text(
                                   'Occupied',
-                                  style: TextStyle(
+                                  style: t.caption.copyWith(
                                     fontSize: 10.5,
-                                    fontWeight: FontWeight.w500,
-                                    color: secondaryText,
+                                    color: c.textSecondary,
                                   ),
                                 ),
                                 const SizedBox(height: 2),
                                 Text(
                                   '$occPct%',
-                                  style: TextStyle(
+                                  style: t.moneyTitle.copyWith(
                                     fontSize: 17,
                                     fontWeight: FontWeight.w800,
-                                    color: primaryText,
+                                    color: c.textPrimary,
                                   ),
                                 ),
                                 Text(
                                   '$occupied/$totalBeds beds',
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
+                                  style: t.caption.copyWith(
                                     fontSize: 10.5,
-                                    color: secondaryText,
-                                  ),
+                                    color: c.textSecondary,
+                                  ).tabular,
                                 ),
                               ],
                             ),
                           ),
                         ),
-                        Container(width: 1, height: 38, color: dividerColor),
+                        Container(width: 1, height: 38, color: c.divider),
                         const SizedBox(width: 10),
                         Expanded(
                           child: GestureDetector(
@@ -482,10 +483,9 @@ class _DashboardPageState extends ConsumerState<DashboardPage> {
                               children: [
                                 Text(
                                   'Expenses',
-                                  style: TextStyle(
+                                  style: t.caption.copyWith(
                                     fontSize: 10.5,
-                                    fontWeight: FontWeight.w500,
-                                    color: secondaryText,
+                                    color: c.textSecondary,
                                   ),
                                 ),
                                 const SizedBox(height: 2),
@@ -493,20 +493,20 @@ class _DashboardPageState extends ConsumerState<DashboardPage> {
                                   _formatCompactInr(expenses),
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
+                                  style: t.moneyTitle.copyWith(
                                     fontSize: 17,
                                     fontWeight: FontWeight.w800,
-                                    color: primaryText,
+                                    color: c.textPrimary,
                                   ),
                                 ),
                                 Text(
                                   '${overview?.pendingTasks ?? 0} tasks',
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
+                                  style: t.caption.copyWith(
                                     fontSize: 10.5,
-                                    color: secondaryText,
-                                  ),
+                                    color: c.textSecondary,
+                                  ).tabular,
                                 ),
                               ],
                             ),
@@ -518,42 +518,27 @@ class _DashboardPageState extends ConsumerState<DashboardPage> {
                 ),
               ),
 
-              const SizedBox(width: 8),
+              const SizedBox(width: DesignSpacing.s8),
 
-              // RIGHT HALF: Seamless Blended Live 360° Rotating 3D Building Model
+              // RIGHT HALF: Static Zero-Ticker Transparent Isometric Property Hero
               Expanded(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    InteractiveIsometric3DBuilding(
-                      subType: subType,
-                      height: 184,
-                      onTap: () => _openSetupHub(
-                        activeProperty: activeProperty,
-                        subType: subType,
-                        fallbackName: fallbackName,
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      '360° live · Drag to orbit',
-                      style: TextStyle(
-                        fontSize: 10.5,
-                        fontWeight: FontWeight.w500,
-                        color: secondaryText,
-                      ),
-                    ),
-                  ],
+                child: PropertyIsometricHero(
+                  subType: subType,
+                  onTap: () => _openSetupHub(
+                    activeProperty: activeProperty,
+                    subType: subType,
+                    fallbackName: fallbackName,
+                  ),
                 ),
               ),
             ],
           ),
 
           const SizedBox(height: 14),
-          Divider(height: 1, thickness: 1, color: dividerColor),
-          const SizedBox(height: 12),
+          Divider(height: 1, thickness: 1, color: c.divider),
+          const SizedBox(height: DesignSpacing.s12),
 
-          // Single clean inline footer bar inside the same seamless white canvas
+          // Single clean inline footer bar inside the same seamless canvas
           Row(
             children: [
               Expanded(
@@ -564,27 +549,30 @@ class _DashboardPageState extends ConsumerState<DashboardPage> {
                         archetypeSubtitle,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
+                        style: t.caption.copyWith(
                           fontSize: 12.5,
                           fontWeight: FontWeight.w700,
-                          color: primaryText,
+                          color: c.textPrimary,
                         ),
                       ),
                     ),
                     Text(
                       ' · ${overview?.totalRooms ?? 0} rooms',
-                      style: TextStyle(fontSize: 12.5, color: secondaryText),
+                      style: t.caption.copyWith(
+                        fontSize: 12.5,
+                        color: c.textSecondary,
+                      ).tabular,
                     ),
                     if (isSoldOut) ...[
                       const SizedBox(width: 6),
                       GestureDetector(
                         onTap: _handleRefresh,
-                        child: const Text(
+                        child: Text(
                           '· Sold Out',
-                          style: TextStyle(
+                          style: t.caption.copyWith(
                             fontSize: 11.5,
                             fontWeight: FontWeight.w800,
-                            color: AppColors.brandRose,
+                            color: c.brandText,
                           ),
                         ),
                       ),
@@ -592,49 +580,47 @@ class _DashboardPageState extends ConsumerState<DashboardPage> {
                   ],
                 ),
               ),
-              GestureDetector(
-                onTap: () {
-                  HapticFeedback.lightImpact();
-                  _openSetupHub(
-                    activeProperty: activeProperty,
-                    subType: subType,
-                    fallbackName: fallbackName,
-                  );
-                },
-                child: Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 13,
-                    vertical: 8,
-                  ),
-                  decoration: BoxDecoration(
-                    color: isDark
-                        ? AppColors.darkElevatedSurface
-                        : Colors.white,
-                    borderRadius: BorderRadius.circular(14),
-                    border: Border.all(
-                      color: isDark
-                          ? AppColors.darkSeparator
-                          : const Color(0xFFE2E8F0),
+              Semantics(
+                button: true,
+                label: 'Floors and Setup',
+                child: GestureDetector(
+                  onTap: () {
+                    HapticFeedback.lightImpact();
+                    _openSetupHub(
+                      activeProperty: activeProperty,
+                      subType: subType,
+                      fallbackName: fallbackName,
+                    );
+                  },
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 13,
+                      vertical: DesignSpacing.s8,
                     ),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      const Icon(
-                        CupertinoIcons.layers_alt,
-                        size: 14,
-                        color: AppColors.brandRose,
-                      ),
-                      const SizedBox(width: 6),
-                      Text(
-                        'Floors & Setup',
-                        style: TextStyle(
-                          fontSize: 12.5,
-                          fontWeight: FontWeight.w700,
-                          color: primaryText,
+                    decoration: BoxDecoration(
+                      color: c.surfaceElevated,
+                      borderRadius: DesignRadii.tileBorderRadius,
+                      border: Border.all(color: c.divider),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          CupertinoIcons.layers_alt,
+                          size: 14,
+                          color: c.brandPrimary,
                         ),
-                      ),
-                    ],
+                        const SizedBox(width: 6),
+                        Text(
+                          'Floors & Setup',
+                          style: t.caption.copyWith(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w700,
+                            color: c.textPrimary,
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ),
@@ -668,7 +654,12 @@ class _DashboardPageState extends ConsumerState<DashboardPage> {
     final activePropertyType = ref.watch(activePropertyTypeProvider);
     final activeSubType = ref.watch(activePropertySubTypeProvider);
     final authState = ref.watch(authNotifierProvider);
+    final liveFloorCount = ref.watch(
+      roomsNotifierProvider.select((s) => s.lookups.floors.length),
+    );
 
+    final c = context.designColors;
+    final t = context.designText;
     final permissions = permissionsAsync.valueOrNull;
     final accessibleProperties =
         permissions?.accessibleProperties ?? const <AccessiblePropertyItem>[];
@@ -683,10 +674,6 @@ class _DashboardPageState extends ConsumerState<DashboardPage> {
         MediaQuery.of(context).size.width >=
         CustomFloatingBottomNav.kDesktopSidebarBreakpoint;
 
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final canvasColor = isDark
-        ? AppColors.darkBackground
-        : AppColors.lightBackground;
     final userRoleLabel = (permissions?.isOwner ?? false)
         ? 'Admin'
         : (authState.user.role.trim().isNotEmpty
@@ -698,7 +685,6 @@ class _DashboardPageState extends ConsumerState<DashboardPage> {
         ((dashboardState.isLoading && !dashboardState.hasAnyLoadedData) ||
             (permissionsAsync.isLoading && !dashboardState.hasAnyLoadedData));
 
-    final headerSurface = isDark ? AppColors.darkSurface : Colors.white;
     final resolvedPropertyName =
         (activeProperty?.propertyName.isNotEmpty ?? false)
         ? activeProperty!.propertyName
@@ -708,11 +694,11 @@ class _DashboardPageState extends ConsumerState<DashboardPage> {
 
     return ConnectivityGuard(
       child: Scaffold(
-        backgroundColor: canvasColor,
+        backgroundColor: c.background,
         body: Column(
           children: [
             Container(
-              color: headerSurface,
+              color: c.surface,
               height: MediaQuery.of(context).padding.top,
             ),
             Expanded(
@@ -720,7 +706,7 @@ class _DashboardPageState extends ConsumerState<DashboardPage> {
                 builder: (context, constraints) {
                   final double hPad = constraints.maxWidth > 860
                       ? (constraints.maxWidth - 828) / 2
-                      : 16.0;
+                      : DesignSpacing.s16;
 
                   return CustomScrollView(
                     physics: const BouncingScrollPhysics(
@@ -735,7 +721,7 @@ class _DashboardPageState extends ConsumerState<DashboardPage> {
                         onRefresh: _handleRefresh,
                       ),
 
-                      // 1. Seamless White Top Header
+                      // 1. Seamless Top Header
                       // - Mobile (< 840px): left identity opens `/account`
                       // - Desktop (>= 840px): sidebar owns Account card, so top-left is static
                       // - Single notification bell -> `/notifications` (zero voice mic)
@@ -767,7 +753,12 @@ class _DashboardPageState extends ConsumerState<DashboardPage> {
                   //    Owner / Admin / Manager -> approved KPI + 3D Hero band
                   if (isOperationalStaff)
                     SliverPadding(
-                      padding: EdgeInsets.fromLTRB(hPad, 16, hPad, 28),
+                      padding: EdgeInsets.fromLTRB(
+                        hPad,
+                        DesignSpacing.s16,
+                        hPad,
+                        28,
+                      ),
                       sliver: SliverToBoxAdapter(
                         child: StaffMyTodayView(
                           authState: authState,
@@ -783,11 +774,12 @@ class _DashboardPageState extends ConsumerState<DashboardPage> {
                   if (!showInitialSkeleton)
                     SliverToBoxAdapter(
                       child: _buildSplitKpiAnd3DShowcase(
+                        context: context,
                         overview: dashboardState.overview,
                         activeProperty: activeProperty,
                         subType: activeSubType,
                         fallbackName: dashboardState.propertyName,
-                        isDark: isDark,
+                        liveFloorCount: liveFloorCount,
                         multiPropertyEnabled: accessibleProperties.length > 1,
                         horizontalPadding: hPad,
                       )
@@ -795,9 +787,14 @@ class _DashboardPageState extends ConsumerState<DashboardPage> {
                           .fadeIn(duration: 300.ms, curve: Curves.easeOut),
                     ),
 
-                  // Main Grouped Canvas Body (#F2F2F7)
+                  // Main Grouped Canvas Body
                   SliverPadding(
-                    padding: EdgeInsets.fromLTRB(hPad, 16, hPad, 28),
+                    padding: EdgeInsets.fromLTRB(
+                      hPad,
+                      DesignSpacing.s16,
+                      hPad,
+                      28,
+                    ),
                     sliver: SliverList(
                       delegate: SliverChildListDelegate([
                         if (showInitialSkeleton)
@@ -806,26 +803,24 @@ class _DashboardPageState extends ConsumerState<DashboardPage> {
                           if (accessibleProperties.isEmpty &&
                               !permissionsAsync.isLoading &&
                               !permissionsAsync.hasError) ...[
-                            IosG2Card(
-                              padding: const EdgeInsets.all(16),
+                            AppCard(
+                              padding: const EdgeInsets.all(DesignSpacing.s16),
                               child: Row(
                                 children: [
                                   Container(
                                     width: 42,
                                     height: 42,
-                                    decoration: BoxDecoration(
-                                      color: AppColors.brandRose.withValues(
-                                        alpha: isDark ? 0.22 : 0.10,
-                                      ),
-                                      borderRadius: BorderRadius.circular(13),
+                                    decoration: DesignRadii.decoration(
+                                      color: c.brandContainer,
+                                      radius: DesignRadii.chip,
                                     ),
-                                    child: const Icon(
+                                    child: Icon(
                                       CupertinoIcons.building_2_fill,
-                                      color: AppColors.brandRose,
+                                      color: c.brandPrimary,
                                       size: 20,
                                     ),
                                   ),
-                                  const SizedBox(width: 12),
+                                  const SizedBox(width: DesignSpacing.s12),
                                   Expanded(
                                     child: Column(
                                       crossAxisAlignment:
@@ -833,99 +828,39 @@ class _DashboardPageState extends ConsumerState<DashboardPage> {
                                       children: [
                                         Text(
                                           'Set up your first property',
-                                          style: TextStyle(
-                                            fontSize: 14.5,
-                                            fontWeight: FontWeight.w700,
-                                            color: isDark
-                                                ? AppColors.darkTextPrimary
-                                                : AppColors.lightTextPrimary,
+                                          style: t.bodyStrong.copyWith(
+                                            color: c.textPrimary,
                                           ),
                                         ),
                                         const SizedBox(height: 2),
                                         Text(
                                           'Add a Hostel, PG, Hotel or Stay to unlock live occupancy & rent tracking.',
-                                          style: TextStyle(
-                                            fontSize: 12,
-                                            color: isDark
-                                                ? AppColors.darkTextSecondary
-                                                : AppColors.lightTextSecondary,
+                                          style: t.caption.copyWith(
+                                            color: c.textSecondary,
                                           ),
                                         ),
                                       ],
                                     ),
                                   ),
-                                  const SizedBox(width: 8),
-                                  GestureDetector(
-                                    onTap: () =>
+                                  const SizedBox(width: DesignSpacing.s8),
+                                  AppButton(
+                                    label: '+ Add',
+                                    size: AppButtonSize.compact,
+                                    onPressed: () =>
                                         _navigateToRoute('/properties'),
-                                    child: Container(
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 12,
-                                        vertical: 8,
-                                      ),
-                                      decoration: BoxDecoration(
-                                        color: AppColors.brandRose,
-                                        borderRadius: BorderRadius.circular(12),
-                                      ),
-                                      child: const Text(
-                                        '+ Add',
-                                        style: TextStyle(
-                                          color: Colors.white,
-                                          fontSize: 12.5,
-                                          fontWeight: FontWeight.w700,
-                                        ),
-                                      ),
-                                    ),
                                   ),
                                 ],
                               ),
                             ),
-                            const SizedBox(height: 16),
+                            const SizedBox(height: DesignSpacing.s16),
                           ] else if (dashboardState.errorMessage != null &&
                               !dashboardState.hasAnyLoadedData) ...[
-                            IosG2Card(
-                              padding: const EdgeInsets.all(16),
-                              backgroundColor: AppColors.appleRed.withValues(
-                                alpha: isDark ? 0.16 : 0.08,
-                              ),
-                              borderColor: AppColors.appleRed.withValues(
-                                alpha: 0.35,
-                              ),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Row(
-                                    children: [
-                                      const Icon(
-                                        CupertinoIcons
-                                            .exclamationmark_triangle_fill,
-                                        color: AppColors.appleRed,
-                                        size: 18,
-                                      ),
-                                      const SizedBox(width: 8),
-                                      Expanded(
-                                        child: Text(
-                                          dashboardState.errorMessage!,
-                                          style: const TextStyle(
-                                            color: AppColors.appleRed,
-                                            fontSize: 13.5,
-                                            fontWeight: FontWeight.w600,
-                                          ),
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                  const SizedBox(height: 12),
-                                  IosG2Button(
-                                    label: 'Retry Loading',
-                                    height: 42,
-                                    variant: IosG2ButtonVariant.secondary,
-                                    onPressed: _handleRefresh,
-                                  ),
-                                ],
-                              ),
+                            ErrorState(
+                              message: dashboardState.errorMessage!,
+                              retryLabel: 'Retry Loading',
+                              onRetry: _handleRefresh,
                             ),
-                            const SizedBox(height: 16),
+                            const SizedBox(height: DesignSpacing.s16),
                           ],
 
                           // 3. Clean 4-Card Quick Actions Grid (Crimson New Booking + 3 white vertical cards)
@@ -1010,10 +945,22 @@ class _DashboardPageState extends ConsumerState<DashboardPage> {
 class _RevolverCylinderPainter extends CustomPainter {
   final int loadedChambers;
   final double rotationRadians;
+  final Color bodyColor;
+  final Color rimColor;
+  final Color loadedColor;
+  final Color emptyColor;
+  final Color primerColor;
+  final Color hubColor;
 
   const _RevolverCylinderPainter({
     required this.loadedChambers,
     required this.rotationRadians,
+    required this.bodyColor,
+    required this.rimColor,
+    required this.loadedColor,
+    required this.emptyColor,
+    required this.primerColor,
+    required this.hubColor,
   });
 
   @override
@@ -1025,9 +972,9 @@ class _RevolverCylinderPainter extends CustomPainter {
     canvas.translate(center.dx, center.dy);
     canvas.rotate(rotationRadians);
 
-    final bodyPaint = Paint()..color = const Color(0xFF1E293B);
+    final bodyPaint = Paint()..color = bodyColor;
     final rimPaint = Paint()
-      ..color = Colors.white24
+      ..color = rimColor
       ..style = PaintingStyle.stroke
       ..strokeWidth = 1.4;
     canvas.drawCircle(Offset.zero, outerRadius, bodyPaint);
@@ -1043,12 +990,10 @@ class _RevolverCylinderPainter extends CustomPainter {
       );
       final isLoaded = i < loadedChambers;
       final chamberPaint = Paint()
-        ..color = isLoaded
-            ? const Color(0xFFF43F5E)
-            : const Color(0xFF090D16);
+        ..color = isLoaded ? loadedColor : emptyColor;
       canvas.drawCircle(offset, chamberRadius, chamberPaint);
       if (isLoaded) {
-        final primerPaint = Paint()..color = const Color(0xFFFDE68A);
+        final primerPaint = Paint()..color = primerColor;
         canvas.drawCircle(offset, chamberRadius * 0.36, primerPaint);
       }
     }
@@ -1056,7 +1001,7 @@ class _RevolverCylinderPainter extends CustomPainter {
     canvas.drawCircle(
       Offset.zero,
       outerRadius * 0.16,
-      Paint()..color = Colors.white70,
+      Paint()..color = hubColor,
     );
     canvas.restore();
   }
@@ -1064,7 +1009,9 @@ class _RevolverCylinderPainter extends CustomPainter {
   @override
   bool shouldRepaint(covariant _RevolverCylinderPainter oldDelegate) {
     return oldDelegate.loadedChambers != loadedChambers ||
-        (oldDelegate.rotationRadians - rotationRadians).abs() > 0.01;
+        (oldDelegate.rotationRadians - rotationRadians).abs() > 0.01 ||
+        oldDelegate.loadedColor != loadedColor ||
+        oldDelegate.bodyColor != bodyColor;
   }
 }
 

@@ -1,61 +1,46 @@
 import 'package:flutter/material.dart';
-import 'package:flutter_animate/flutter_animate.dart';
 
-import '../../../../../core/design_system/design_system.dart';
+import '../../../../../core/design/design.dart';
 
-/// Smooth G2 squircle shimmer skeletons matching the Priority Dashboard layout.
+/// Reduced-motion-safe G2 squircle skeleton placeholders matching the Priority
+/// Dashboard layout using canonical `/core/design` [SkeletonLoader] primitives.
 class DashboardSkeletonLoader extends StatelessWidget {
   const DashboardSkeletonLoader({super.key});
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final baseColor = isDark
-        ? AppColors.darkSurface
-        : AppColors.lightSurface;
-    final highlightColor = isDark
-        ? AppColors.darkElevatedSurface
-        : AppColors.lightGroupedSeparator;
-
-    Widget shimmerBox({required double height, double radius = 20}) {
-      return Container(
-            height: height,
-            decoration: AppShapes.decoration(
-              color: baseColor,
-              radius: radius,
-              borderColor: isDark
-                  ? AppColors.darkSeparator
-                  : AppColors.lightGroupedSeparator,
-            ),
-          )
-          .animate(onPlay: (c) => c.repeat())
-          .shimmer(duration: 1200.ms, color: highlightColor);
-    }
-
-    return Column(
+    return const Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        shimmerBox(height: 196, radius: 24),
-        const SizedBox(height: 20),
+        SkeletonLoader(height: 196, radius: DesignRadii.sheet),
+        SizedBox(height: DesignSpacing.s20),
         Row(
           children: [
-            Expanded(child: shimmerBox(height: 70, radius: 16)),
-            const SizedBox(width: 12),
-            Expanded(child: shimmerBox(height: 70, radius: 16)),
+            Expanded(
+              child: SkeletonLoader(height: 70, radius: DesignRadii.tile),
+            ),
+            SizedBox(width: DesignSpacing.s12),
+            Expanded(
+              child: SkeletonLoader(height: 70, radius: DesignRadii.tile),
+            ),
           ],
         ),
-        const SizedBox(height: 12),
+        SizedBox(height: DesignSpacing.s12),
         Row(
           children: [
-            Expanded(child: shimmerBox(height: 70, radius: 16)),
-            const SizedBox(width: 12),
-            Expanded(child: shimmerBox(height: 70, radius: 16)),
+            Expanded(
+              child: SkeletonLoader(height: 70, radius: DesignRadii.tile),
+            ),
+            SizedBox(width: DesignSpacing.s12),
+            Expanded(
+              child: SkeletonLoader(height: 70, radius: DesignRadii.tile),
+            ),
           ],
         ),
-        const SizedBox(height: 22),
-        shimmerBox(height: 168, radius: 20),
-        const SizedBox(height: 22),
-        shimmerBox(height: 195, radius: 20),
+        SizedBox(height: DesignSpacing.s20),
+        SkeletonLoader(height: 168, radius: DesignRadii.card),
+        SizedBox(height: DesignSpacing.s20),
+        SkeletonLoader(height: 195, radius: DesignRadii.card),
       ],
     );
   }

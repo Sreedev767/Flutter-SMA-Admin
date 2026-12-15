@@ -6,7 +6,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../../core/adaptive/domain/entities/adaptive_enums.dart';
 import '../../../../../core/adaptive/domain/entities/property_feature_config.dart';
 import '../../../../../core/adaptive/domain/policies/permission_policy.dart';
-import '../../../../../core/design_system/design_system.dart';
+import '../../../../../core/design/design.dart';
+import '../../../../../core/design_system/typography/app_page_layout.dart';
 import '../../../../../core/router/shell_navigation.dart';
 import '../../../../../core/security/permissions/user_permissions_model.dart';
 import '../../../../authentication/application/auth_state.dart';
@@ -318,41 +319,30 @@ class CustomFloatingBottomNav extends StatelessWidget {
   ) {
     if (quickActions.isEmpty) return;
     HapticFeedback.mediumImpact();
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final primaryText = isDark
-        ? AppColors.darkTextPrimary
-        : AppColors.lightTextPrimary;
-    final secondaryText = isDark
-        ? AppColors.darkTextSecondary
-        : AppColors.lightTextSecondary;
 
-    showIosG2BottomSheet<void>(
+    showDesignBottomSheet<void>(
       context: context,
       title: 'Quick Actions',
       subtitle: 'Direct shortcuts based on your property permissions',
-      builder: (sheetCtx) {
-        return SingleChildScrollView(
+      bodyBuilder: (sheetCtx) {
+        return Column(
           key: const Key('quick_actions_sheet'),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              for (int i = 0; i < quickActions.length; i++) ...[
-                _QuickActionRow(
-                  action: quickActions[i],
-                  isDark: isDark,
-                  primaryText: primaryText,
-                  secondaryText: secondaryText,
-                  onTap: () {
-                    HapticFeedback.lightImpact();
-                    Navigator.of(sheetCtx).pop();
-                    _navigateToRoute(quickActions[i].route);
-                  },
-                ),
-                if (i < quickActions.length - 1) const SizedBox(height: 10),
-              ],
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            for (int i = 0; i < quickActions.length; i++) ...[
+              _QuickActionRow(
+                action: quickActions[i],
+                onTap: () {
+                  HapticFeedback.lightImpact();
+                  Navigator.of(sheetCtx).pop();
+                  _navigateToRoute(quickActions[i].route);
+                },
+              ),
+              if (i < quickActions.length - 1)
+                const SizedBox(height: DesignSpacing.s12),
             ],
-          ),
+          ],
         );
       },
     );
@@ -360,12 +350,11 @@ class CustomFloatingBottomNav extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final barBg = isDark ? AppColors.darkSurface : Colors.white;
-    final hairline = isDark ? AppColors.darkSeparator : const Color(0xFFE2E8F0);
-    final unselectedColor = isDark
-        ? AppColors.darkTextSecondary
-        : AppColors.lightTextSecondary;
+    final c = context.designColors;
+    final t = context.designText;
+    final barBg = c.surface;
+    final hairline = c.divider;
+    final unselectedColor = c.textSecondary;
 
     final effectiveAuth = _effectiveAuthState();
     final effectivePermsAsync = _effectivePermissionsAsync();
@@ -396,12 +385,11 @@ class CustomFloatingBottomNav extends StatelessWidget {
       );
 
       return Scaffold(
-        backgroundColor: isDark
-            ? AppColors.darkBackground
-            : AppColors.lightBackground,
+        backgroundColor: c.background,
         body: Row(
           children: [
             _WebNavigationSidebar(
+              key: const Key('web_navigation_sidebar'),
               sidebarSpec: sidebarSpec,
               activeItemId: activeSidebarId,
               effectiveUri: effectiveUri,
@@ -419,10 +407,6 @@ class CustomFloatingBottomNav extends StatelessWidget {
               propertyType: propertyType,
               permissions: effectivePerms,
               userRoleLabel: userRoleLabel,
-              isDark: isDark,
-              barBg: barBg,
-              hairline: hairline,
-              unselectedColor: unselectedColor,
             ),
             Expanded(child: body),
           ],
@@ -451,46 +435,50 @@ class CustomFloatingBottomNav extends StatelessWidget {
 
     Widget buildTabSlot(ShellNavItem tab) {
       final isSelected = activeTabId == tab.id;
+      final activeColor = c.brandText;
       return Expanded(
-        child: GestureDetector(
-          key: Key('bottom_nav_tab_${tab.id}'),
-          behavior: HitTestBehavior.opaque,
-          onTap: () => _handleItemTap(
-            context,
-            item: tab,
-            isSelected: isSelected,
-            effectiveUri: effectiveUri,
-          ),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Icon(
-                isSelected ? tab.activeIcon : tab.icon,
-                size: 21,
-                color: isSelected ? AppColors.brandRose : unselectedColor,
-              ),
-              const SizedBox(height: 3),
-              Text(
-                tab.label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontSize: 10.5,
-                  fontWeight: isSelected ? FontWeight.w700 : FontWeight.w600,
-                  letterSpacing: -0.1,
-                  color: isSelected ? AppColors.brandRose : unselectedColor,
+        child: Semantics(
+          button: true,
+          selected: isSelected,
+          label: tab.label,
+          child: GestureDetector(
+            key: Key('bottom_nav_tab_${tab.id}'),
+            behavior: HitTestBehavior.opaque,
+            onTap: () => _handleItemTap(
+              context,
+              item: tab,
+              isSelected: isSelected,
+              effectiveUri: effectiveUri,
+            ),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(
+                  isSelected ? tab.activeIcon : tab.icon,
+                  size: 21,
+                  color: isSelected ? activeColor : unselectedColor,
                 ),
-              ),
-            ],
+                const SizedBox(height: 3),
+                Text(
+                  tab.label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: t.caption.copyWith(
+                    fontSize: 10.5,
+                    fontWeight: isSelected ? FontWeight.w700 : FontWeight.w600,
+                    letterSpacing: -0.1,
+                    color: isSelected ? activeColor : unselectedColor,
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       );
     }
 
     return Scaffold(
-      backgroundColor: isDark
-          ? AppColors.darkBackground
-          : AppColors.lightBackground,
+      backgroundColor: c.background,
       body: body,
       bottomNavigationBar: visibleTabs.isEmpty
           ? null
@@ -519,33 +507,26 @@ class CustomFloatingBottomNav extends StatelessWidget {
                                   context,
                                   quickActions,
                                 ),
-                                child: Container(
-                                  width: 44,
-                                  height: 44,
-                                  decoration: BoxDecoration(
-                                    gradient: const LinearGradient(
-                                      begin: Alignment.topLeft,
-                                      end: Alignment.bottomRight,
-                                      colors: [
-                                        Color(0xFFE11D48),
-                                        Color(0xFFBE123C),
-                                      ],
-                                    ),
-                                    borderRadius: BorderRadius.circular(14),
-                                    boxShadow: [
-                                      BoxShadow(
-                                        color: AppColors.brandRose.withValues(
-                                          alpha: 0.30,
+                                child: SizedBox(
+                                  width: DesignSpacing.minTouchTarget,
+                                  height: DesignSpacing.minTouchTarget,
+                                  child: Center(
+                                    child: Container(
+                                      width: 44,
+                                      height: 44,
+                                      decoration: DesignRadii.decoration(
+                                        gradient: c.brandGradient,
+                                        radius: DesignRadii.tile,
+                                        shadows: DesignElevation.brandGlow(
+                                          isDark: c.isDark,
                                         ),
-                                        blurRadius: 10,
-                                        offset: const Offset(0, 4),
                                       ),
-                                    ],
-                                  ),
-                                  child: const Icon(
-                                    CupertinoIcons.plus,
-                                    color: Colors.white,
-                                    size: 22,
+                                      child: Icon(
+                                        CupertinoIcons.plus,
+                                        color: c.onBrand,
+                                        size: 22,
+                                      ),
+                                    ),
                                   ),
                                 ),
                               ),
@@ -564,38 +545,39 @@ class CustomFloatingBottomNav extends StatelessWidget {
 
 class _QuickActionRow extends StatelessWidget {
   final ShellQuickAction action;
-  final bool isDark;
-  final Color primaryText;
-  final Color secondaryText;
   final VoidCallback onTap;
 
   const _QuickActionRow({
     required this.action,
-    required this.isDark,
-    required this.primaryText,
-    required this.secondaryText,
     required this.onTap,
   });
 
   @override
   Widget build(BuildContext context) {
-    return IosG2Card(
+    final c = context.designColors;
+    final t = context.designText;
+
+    return AppCard(
       key: Key('quick_action_${action.id}'),
-      cornerRadius: AppShapes.tileRadius,
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      radius: DesignRadii.tile,
+      padding: const EdgeInsets.symmetric(
+        horizontal: DesignSpacing.s16,
+        vertical: DesignSpacing.s12,
+      ),
       onTap: onTap,
+      semanticsLabel: '${action.label}, ${action.subtitle}',
       child: Row(
         children: [
           Container(
             width: 40,
             height: 40,
-            decoration: BoxDecoration(
-              color: action.accent.withValues(alpha: isDark ? 0.22 : 0.12),
-              borderRadius: BorderRadius.circular(12),
+            decoration: DesignRadii.decoration(
+              color: action.accent.withValues(alpha: c.isDark ? 0.22 : 0.12),
+              radius: DesignRadii.chip,
             ),
             child: Icon(action.icon, color: action.accent, size: 20),
           ),
-          const SizedBox(width: 12),
+          const SizedBox(width: DesignSpacing.s12),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -604,10 +586,9 @@ class _QuickActionRow extends StatelessWidget {
                   action.label,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
+                  style: t.bodyStrong.copyWith(
                     fontSize: 15,
-                    fontWeight: FontWeight.w700,
-                    color: primaryText,
+                    color: c.textPrimary,
                   ),
                 ),
                 const SizedBox(height: 2),
@@ -615,16 +596,16 @@ class _QuickActionRow extends StatelessWidget {
                   action.subtitle,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: TextStyle(fontSize: 12, color: secondaryText),
+                  style: t.caption.copyWith(color: c.textSecondary),
                 ),
               ],
             ),
           ),
-          const SizedBox(width: 8),
+          const SizedBox(width: DesignSpacing.s8),
           Icon(
             CupertinoIcons.chevron_right,
             size: 14,
-            color: secondaryText,
+            color: c.textSecondary,
           ),
         ],
       ),
@@ -644,12 +625,9 @@ class _WebNavigationSidebar extends StatelessWidget {
   final PropertyType propertyType;
   final UserPermissionsSummary? permissions;
   final String? userRoleLabel;
-  final bool isDark;
-  final Color barBg;
-  final Color hairline;
-  final Color unselectedColor;
 
   const _WebNavigationSidebar({
+    super.key,
     required this.sidebarSpec,
     required this.activeItemId,
     required this.effectiveUri,
@@ -661,17 +639,16 @@ class _WebNavigationSidebar extends StatelessWidget {
     required this.propertyType,
     required this.permissions,
     required this.userRoleLabel,
-    required this.isDark,
-    required this.barBg,
-    required this.hairline,
-    required this.unselectedColor,
   });
 
   @override
   Widget build(BuildContext context) {
-    final primaryText = isDark
-        ? AppColors.darkTextPrimary
-        : AppColors.lightTextPrimary;
+    final c = context.designColors;
+    final t = context.designText;
+    final primaryText = c.textPrimary;
+    final unselectedColor = c.textSecondary;
+    final hairline = c.divider;
+
     final subType = PropertySubType.fromString(
       activeProperty?.propertyType.isNotEmpty == true
           ? activeProperty!.propertyType
@@ -692,7 +669,7 @@ class _WebNavigationSidebar extends StatelessWidget {
     return Container(
       width: 248,
       decoration: BoxDecoration(
-        color: barBg,
+        color: c.surface,
         border: Border(right: BorderSide(color: hairline, width: 1.0)),
       ),
       child: SafeArea(
@@ -702,48 +679,43 @@ class _WebNavigationSidebar extends StatelessWidget {
           children: [
             // Brand header
             Padding(
-              padding: const EdgeInsets.fromLTRB(18, 18, 16, 14),
+              padding: const EdgeInsets.fromLTRB(
+                DesignSpacing.s16,
+                DesignSpacing.s16,
+                DesignSpacing.s16,
+                DesignSpacing.s12,
+              ),
               child: Row(
                 children: [
                   Container(
                     width: 34,
                     height: 34,
-                    decoration: BoxDecoration(
-                      gradient: const LinearGradient(
-                        begin: Alignment.topLeft,
-                        end: Alignment.bottomRight,
-                        colors: [Color(0xFFE11D48), Color(0xFFBE123C)],
-                      ),
-                      borderRadius: BorderRadius.circular(10),
+                    decoration: DesignRadii.decoration(
+                      gradient: c.brandGradient,
+                      radius: DesignRadii.chip,
                     ),
-                    child: const Icon(
+                    child: Icon(
                       CupertinoIcons.building_2_fill,
-                      color: Colors.white,
+                      color: c.onBrand,
                       size: 18,
                     ),
                   ),
-                  const SizedBox(width: 10),
+                  const SizedBox(width: DesignSpacing.s12),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
                           'DormIn',
-                          style: TextStyle(
+                          style: t.title.copyWith(
                             fontSize: 17,
-                            fontWeight: FontWeight.w800,
-                            letterSpacing: -0.4,
                             color: primaryText,
                             height: 1.1,
                           ),
                         ),
                         Text(
                           'Property Ops',
-                          style: TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w500,
-                            color: unselectedColor,
-                          ),
+                          style: t.caption.copyWith(color: unselectedColor),
                         ),
                       ],
                     ),
@@ -756,55 +728,39 @@ class _WebNavigationSidebar extends StatelessWidget {
 
             if (showQuickActionButton)
               Padding(
-                padding: const EdgeInsets.fromLTRB(12, 12, 12, 4),
-                child: Material(
-                  color: AppColors.brandRose,
-                  borderRadius: BorderRadius.circular(12),
-                  child: InkWell(
-                    key: const Key('sidebar_quick_action_button'),
-                    borderRadius: BorderRadius.circular(12),
-                    onTap: onOpenQuickActions,
-                    child: const Padding(
-                      padding: EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 10,
-                      ),
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Icon(
-                            CupertinoIcons.plus,
-                            size: 16,
-                            color: Colors.white,
-                          ),
-                          SizedBox(width: 8),
-                          Text(
-                            'Quick Action',
-                            style: TextStyle(
-                              fontSize: 13,
-                              fontWeight: FontWeight.w700,
-                              color: Colors.white,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
+                padding: const EdgeInsets.fromLTRB(
+                  DesignSpacing.s12,
+                  DesignSpacing.s12,
+                  DesignSpacing.s12,
+                  DesignSpacing.s4,
+                ),
+                child: AppButton(
+                  key: const Key('sidebar_quick_action_button'),
+                  label: 'Quick Action',
+                  leadingIcon: CupertinoIcons.plus,
+                  size: AppButtonSize.compact,
+                  expand: true,
+                  onPressed: onOpenQuickActions,
                 ),
               ),
 
             Expanded(
               child: SingleChildScrollView(
-                padding: const EdgeInsets.fromLTRB(12, 12, 12, 12),
+                padding: const EdgeInsets.all(DesignSpacing.s12),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     Padding(
-                      padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
+                      padding: const EdgeInsets.fromLTRB(
+                        DesignSpacing.s8,
+                        0,
+                        DesignSpacing.s8,
+                        DesignSpacing.s8,
+                      ),
                       child: Text(
                         'WORKSPACE',
-                        style: TextStyle(
-                          fontSize: 10.5,
+                        style: t.caption.copyWith(
+                          fontSize: 11,
                           fontWeight: FontWeight.w700,
                           letterSpacing: 0.7,
                           color: unselectedColor,
@@ -814,28 +770,30 @@ class _WebNavigationSidebar extends StatelessWidget {
                     ...sidebarSpec.workspaceItems.map((item) {
                       final isSelected = activeItemId == item.id;
                       return Padding(
-                        padding: const EdgeInsets.only(bottom: 4),
+                        padding: const EdgeInsets.only(bottom: DesignSpacing.s4),
                         child: _SidebarNavTile(
                           key: Key('sidebar_item_${item.id}'),
                           icon: isSelected ? item.activeIcon : item.icon,
                           label: item.label,
                           isSelected: isSelected,
-                          isDark: isDark,
-                          primaryText: primaryText,
-                          unselectedColor: unselectedColor,
                           onTap: () => onItemTap(item, isSelected),
                         ),
                       );
                     }),
 
                     if (sidebarSpec.ownerSuiteItems.isNotEmpty) ...[
-                      const SizedBox(height: 14),
+                      const SizedBox(height: DesignSpacing.s16),
                       Padding(
-                        padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
+                        padding: const EdgeInsets.fromLTRB(
+                          DesignSpacing.s8,
+                          0,
+                          DesignSpacing.s8,
+                          DesignSpacing.s8,
+                        ),
                         child: Text(
                           secondarySectionTitle,
-                          style: TextStyle(
-                            fontSize: 10.5,
+                          style: t.caption.copyWith(
+                            fontSize: 11,
                             fontWeight: FontWeight.w700,
                             letterSpacing: 0.7,
                             color: unselectedColor,
@@ -845,15 +803,14 @@ class _WebNavigationSidebar extends StatelessWidget {
                       ...sidebarSpec.ownerSuiteItems.map((item) {
                         final isSelected = activeItemId == item.id;
                         return Padding(
-                          padding: const EdgeInsets.only(bottom: 4),
+                          padding: const EdgeInsets.only(
+                            bottom: DesignSpacing.s4,
+                          ),
                           child: _SidebarNavTile(
                             key: Key('sidebar_item_${item.id}'),
                             icon: isSelected ? item.activeIcon : item.icon,
                             label: item.label,
                             isSelected: isSelected,
-                            isDark: isDark,
-                            primaryText: primaryText,
-                            unselectedColor: unselectedColor,
                             onTap: () => onItemTap(item, isSelected),
                           ),
                         );
@@ -867,79 +824,57 @@ class _WebNavigationSidebar extends StatelessWidget {
             if (accountItem != null) ...[
               Divider(height: 1, thickness: 1, color: hairline),
               Padding(
-                padding: const EdgeInsets.all(12),
-                child: Material(
-                  color: isAccountSelected
-                      ? AppColors.brandRose.withValues(
-                          alpha: isDark ? 0.18 : 0.08,
-                        )
-                      : (isDark
-                            ? AppColors.darkElevatedSurface
-                            : const Color(0xFFF8FAFC)),
-                  borderRadius: BorderRadius.circular(14),
-                  child: InkWell(
-                    key: const Key('sidebar_item_account'),
-                    borderRadius: BorderRadius.circular(14),
-                    onTap: () => onItemTap(accountItem, isAccountSelected),
-                    child: Container(
-                      padding: const EdgeInsets.all(10),
-                      decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(14),
-                        border: Border.all(
-                          color: isAccountSelected
-                              ? AppColors.brandRose.withValues(alpha: 0.45)
-                              : hairline,
+                padding: const EdgeInsets.all(DesignSpacing.s12),
+                child: AppCard(
+                  key: const Key('sidebar_item_account'),
+                  radius: DesignRadii.tile,
+                  padding: const EdgeInsets.all(DesignSpacing.s12),
+                  backgroundColor: isAccountSelected
+                      ? c.brandContainer
+                      : c.surfaceSecondary,
+                  borderColor: isAccountSelected ? c.brandBorder : hairline,
+                  onTap: () => onItemTap(accountItem, isAccountSelected),
+                  semanticsLabel: '$propName, $roleText, Account',
+                  child: Row(
+                    children: [
+                      Property3DThumb.forSubType(
+                        subType,
+                        size: 38,
+                        radius: 10,
+                        isSelected: isAccountSelected,
+                      ),
+                      const SizedBox(width: DesignSpacing.s12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              propName,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: t.labelCompact.copyWith(
+                                fontWeight: FontWeight.w700,
+                                color: isAccountSelected
+                                    ? c.brandText
+                                    : primaryText,
+                              ),
+                            ),
+                            Text(
+                              roleText,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: t.caption.copyWith(color: unselectedColor),
+                            ),
+                          ],
                         ),
                       ),
-                      child: Row(
-                        children: [
-                          Property3DThumb.forSubType(
-                            subType,
-                            size: 38,
-                            radius: 10,
-                            isSelected: isAccountSelected,
-                          ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Text(
-                                  propName,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    fontSize: 13,
-                                    fontWeight: FontWeight.w700,
-                                    color: isAccountSelected
-                                        ? AppColors.brandRose
-                                        : primaryText,
-                                  ),
-                                ),
-                                Text(
-                                  roleText,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    fontSize: 11.5,
-                                    fontWeight: FontWeight.w500,
-                                    color: unselectedColor,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                          Icon(
-                            CupertinoIcons.chevron_right,
-                            size: 14,
-                            color: isAccountSelected
-                                ? AppColors.brandRose
-                                : unselectedColor,
-                          ),
-                        ],
+                      Icon(
+                        CupertinoIcons.chevron_right,
+                        size: 14,
+                        color: isAccountSelected ? c.brandText : unselectedColor,
                       ),
-                    ),
+                    ],
                   ),
                 ),
               ),
@@ -955,9 +890,6 @@ class _SidebarNavTile extends StatelessWidget {
   final IconData icon;
   final String label;
   final bool isSelected;
-  final bool isDark;
-  final Color primaryText;
-  final Color unselectedColor;
   final VoidCallback onTap;
 
   const _SidebarNavTile({
@@ -965,56 +897,77 @@ class _SidebarNavTile extends StatelessWidget {
     required this.icon,
     required this.label,
     required this.isSelected,
-    required this.isDark,
-    required this.primaryText,
-    required this.unselectedColor,
     required this.onTap,
   });
 
   @override
   Widget build(BuildContext context) {
-    return Material(
-      color: isSelected
-          ? AppColors.brandRose.withValues(alpha: isDark ? 0.18 : 0.09)
-          : Colors.transparent,
-      borderRadius: BorderRadius.circular(12),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(12),
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-          child: Row(
-            children: [
-              Icon(
-                icon,
-                size: 19,
-                color: isSelected ? AppColors.brandRose : unselectedColor,
+    final c = context.designColors;
+    final t = context.designText;
+    final shape = DesignRadii.chipShape();
+
+    return Semantics(
+      button: true,
+      selected: isSelected,
+      label: label,
+      child: DecoratedBox(
+        decoration: DesignRadii.decoration(
+          color: isSelected ? c.brandContainer : null,
+          radius: DesignRadii.chip,
+        ),
+        child: Material(
+          type: MaterialType.transparency,
+          shape: shape,
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            customBorder: shape,
+            hoverColor: c.interactiveHover,
+            onTap: onTap,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(
+                minHeight: DesignSpacing.minTouchTarget,
               ),
-              const SizedBox(width: 11),
-              Expanded(
-                child: Text(
-                  label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 13.5,
-                    fontWeight: isSelected ? FontWeight.w700 : FontWeight.w600,
-                    letterSpacing: -0.15,
-                    color: isSelected ? AppColors.brandRose : primaryText,
-                  ),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: DesignSpacing.s12,
+                  vertical: DesignSpacing.s8,
+                ),
+                child: Row(
+                  children: [
+                    Icon(
+                      icon,
+                      size: 19,
+                      color: isSelected ? c.brandText : c.textSecondary,
+                    ),
+                    const SizedBox(width: DesignSpacing.s12),
+                    Expanded(
+                      child: Text(
+                        label,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: t.labelCompact.copyWith(
+                          fontSize: 13.5,
+                          fontWeight: isSelected
+                              ? FontWeight.w700
+                              : FontWeight.w600,
+                          color: isSelected ? c.brandText : c.textPrimary,
+                        ),
+                      ),
+                    ),
+                    if (isSelected)
+                      Container(
+                        key: const Key('sidebar_active_dot'),
+                        width: 6,
+                        height: 6,
+                        decoration: BoxDecoration(
+                          color: c.brandPrimary,
+                          shape: BoxShape.circle,
+                        ),
+                      ),
+                  ],
                 ),
               ),
-              if (isSelected)
-                Container(
-                  key: const Key('sidebar_active_dot'),
-                  width: 6,
-                  height: 6,
-                  decoration: const BoxDecoration(
-                    color: AppColors.brandRose,
-                    shape: BoxShape.circle,
-                  ),
-                ),
-            ],
+            ),
           ),
         ),
       ),

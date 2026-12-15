@@ -51,7 +51,6 @@ import 'package:admin_app/features/staff/infrastructure/repositories/staff_repos
 import 'package:admin_app/features/staff/presentation/pages/staff_attendance_page.dart';
 import 'package:admin_app/features/staff/presentation/pages/staff_permissions_page.dart';
 import 'package:admin_app/features/staff/presentation/pages/staff_tasks_page.dart';
-import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -1399,7 +1398,7 @@ void main() {
         expect(find.text('Tariff (₹)'), findsNothing);
 
         await tester.enterText(
-          find.byType(CupertinoTextField),
+          find.byKey(const Key('setup_sheet_category_name_field')),
           'Executive Studio',
         );
         await tester.tap(find.text('+ Save Room Category'));

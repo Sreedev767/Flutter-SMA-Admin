@@ -1,10 +1,9 @@
 import 'dart:math' as math;
 import 'package:figma_squircle/figma_squircle.dart';
 import 'package:flutter/cupertino.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
-import '../../../../../core/design_system/design_system.dart';
+import '../../../../../core/design/design.dart';
 import '../../../../../core/security/permissions/permission_gate.dart';
 import '../../../../../core/utils/currency_formatter.dart';
 import '../../../infrastructure/dtos/dashboard_dtos.dart';
@@ -61,28 +60,30 @@ class _Hero3DOccupancyCardState extends State<Hero3DOccupancyCard> {
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final c = context.designColors;
+    final t = context.designText;
+    final isDark = c.isDark;
     final data = widget.overview ?? const DashboardOverviewDto();
     final occupancyPct = data.computedOccupancyPercent;
 
     final heroGradient = isDark
-        ? const LinearGradient(
-            colors: [Color(0xFF28131B), Color(0xFF1C1C1E), Color(0xFF171719)],
+        ? LinearGradient(
+            colors: [
+              c.brandContainer,
+              c.surface,
+              Color.lerp(c.surface, c.background, 0.35)!,
+            ],
             begin: Alignment.topLeft,
             end: Alignment.bottomRight,
           )
-        : const LinearGradient(
-            colors: [Color(0xFFE11D48), Color(0xFFBE123C)],
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-          );
+        : c.brandGradient;
 
     final shape = SmoothRectangleBorder(
-      borderRadius: AppShapes.smoothRadius(24),
+      borderRadius: DesignRadii.smooth(DesignRadii.sheet),
       side: BorderSide(
         color: isDark
-            ? AppColors.brandRose.withValues(alpha: 0.28)
-            : Colors.white.withValues(alpha: 0.16),
+            ? c.brandPrimary.withValues(alpha: 0.28)
+            : c.onBrand.withValues(alpha: 0.16),
         width: 1,
       ),
     );
@@ -114,8 +115,11 @@ class _Hero3DOccupancyCardState extends State<Hero3DOccupancyCard> {
               begin: Offset.zero,
               end: Offset(_targetTiltX, _targetTiltY),
             ),
-            duration: Duration(milliseconds: _isPressed ? 90 : 280),
-            curve: Curves.easeOutCubic,
+            duration: DesignMotion.resolve(
+              context,
+              _isPressed ? DesignMotion.instant : DesignMotion.normal,
+            ),
+            curve: DesignMotion.standard,
             builder: (context, tilt, child) {
               final matrix = Matrix4.identity()
                 ..setEntry(3, 2, 0.0014)
@@ -124,8 +128,8 @@ class _Hero3DOccupancyCardState extends State<Hero3DOccupancyCard> {
 
               return AnimatedScale(
                 scale: _isPressed ? 0.988 : 1.0,
-                duration: const Duration(milliseconds: 140),
-                curve: Curves.easeOutCubic,
+                duration: DesignMotion.resolve(context, DesignMotion.fast),
+                curve: DesignMotion.standard,
                 child: Transform(
                   alignment: Alignment.center,
                   transform: matrix,
@@ -137,19 +141,11 @@ class _Hero3DOccupancyCardState extends State<Hero3DOccupancyCard> {
               decoration: ShapeDecoration(
                 gradient: heroGradient,
                 shape: shape,
-                shadows: [
-                  BoxShadow(
-                    color: isDark
-                        ? Colors.black.withValues(alpha: 0.45)
-                        : AppColors.brandRoseGradientEnd.withValues(
-                            alpha: 0.26,
-                          ),
-                    blurRadius: 24,
-                    offset: const Offset(0, 12),
-                  ),
-                ],
+                shadows: isDark
+                    ? DesignElevation.floating(isDark: true)
+                    : DesignElevation.brandGlow(isDark: false),
               ),
-              padding: const EdgeInsets.all(20),
+              padding: const EdgeInsets.all(DesignSpacing.s20),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -168,42 +164,42 @@ class _Hero3DOccupancyCardState extends State<Hero3DOccupancyCard> {
                           children: [
                             Text(
                               'LIVE OCCUPANCY',
-                              style: TextStyle(
+                              style: t.caption.copyWith(
                                 fontSize: 11,
                                 fontWeight: FontWeight.w700,
                                 letterSpacing: 0.8,
-                                color: Colors.white.withValues(alpha: 0.78),
+                                color: c.onBrand.withValues(alpha: 0.78),
                               ),
                             ),
-                            const SizedBox(height: 4),
+                            const SizedBox(height: DesignSpacing.s4),
                             Text(
                               '${data.occupiedBeds} of ${data.totalBeds} beds filled',
-                              style: const TextStyle(
+                              style: t.titleSmall.copyWith(
                                 fontSize: 17,
                                 fontWeight: FontWeight.w700,
                                 letterSpacing: -0.35,
-                                color: Colors.white,
+                                color: c.onBrand,
                               ),
                             ),
-                            const SizedBox(height: 12),
+                            const SizedBox(height: DesignSpacing.s12),
                             Row(
                               children: [
                                 _BedPillStat(
                                   label: 'Occupied',
                                   value: '${data.occupiedBeds}',
-                                  dotColor: AppColors.appleGreen,
+                                  dotColor: c.success.accent,
                                 ),
-                                const SizedBox(width: 8),
+                                const SizedBox(width: DesignSpacing.s8),
                                 _BedPillStat(
                                   label: 'Vacant',
                                   value: '${data.vacantBeds}',
-                                  dotColor: Colors.white,
+                                  dotColor: c.onBrand,
                                 ),
-                                const SizedBox(width: 8),
+                                const SizedBox(width: DesignSpacing.s8),
                                 _BedPillStat(
                                   label: 'Notice',
                                   value: '${data.noticeBeds}',
-                                  dotColor: AppColors.appleOrange,
+                                  dotColor: c.warning.accent,
                                 ),
                               ],
                             ),
@@ -216,9 +212,9 @@ class _Hero3DOccupancyCardState extends State<Hero3DOccupancyCard> {
                   const SizedBox(height: 18),
                   Container(
                     height: 0.75,
-                    color: Colors.white.withValues(alpha: 0.16),
+                    color: c.onBrand.withValues(alpha: 0.16),
                   ),
-                  const SizedBox(height: 16),
+                  const SizedBox(height: DesignSpacing.s16),
 
                   // Financial row strictly gated via PermissionGate; Staff without
                   // OWNER_ANALYTICS see clean operational arrival/departure metrics instead.
@@ -234,7 +230,7 @@ class _Hero3DOccupancyCardState extends State<Hero3DOccupancyCard> {
                           Expanded(
                             child: _HeroMetricColumn(
                               icon: CupertinoIcons.arrow_down_left_circle_fill,
-                              iconColor: AppColors.appleGreenDark,
+                              iconColor: c.statusPaid.accent,
                               label: "Today's Collection",
                               value: CurrencyFormatter.compact(
                                 data.todayRevenue,
@@ -244,13 +240,13 @@ class _Hero3DOccupancyCardState extends State<Hero3DOccupancyCard> {
                           Container(
                             width: 0.75,
                             height: 36,
-                            color: Colors.white.withValues(alpha: 0.18),
+                            color: c.onBrand.withValues(alpha: 0.18),
                           ),
                           const SizedBox(width: 14),
                           Expanded(
                             child: _HeroMetricColumn(
                               icon: CupertinoIcons.clock_fill,
-                              iconColor: AppColors.appleOrangeDark,
+                              iconColor: c.warning.accent,
                               label: 'Pending Dues',
                               value: CurrencyFormatter.compact(
                                 data.pendingDues,
@@ -278,12 +274,13 @@ class _OperationalFallbackRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final c = context.designColors;
     return Row(
       children: [
         Expanded(
           child: _HeroMetricColumn(
             icon: CupertinoIcons.person_2_fill,
-            iconColor: Colors.white,
+            iconColor: c.onBrand,
             label: 'Active Residents',
             value: '${data.activeGuests}',
           ),
@@ -291,13 +288,13 @@ class _OperationalFallbackRow extends StatelessWidget {
         Container(
           width: 0.75,
           height: 36,
-          color: Colors.white.withValues(alpha: 0.18),
+          color: c.onBrand.withValues(alpha: 0.18),
         ),
         const SizedBox(width: 14),
         Expanded(
           child: _HeroMetricColumn(
             icon: CupertinoIcons.arrow_right_arrow_left_circle_fill,
-            iconColor: AppColors.appleGreenDark,
+            iconColor: c.statusPaid.accent,
             label: "Today's Movements",
             value: '${data.todayCheckIns} in · ${data.todayCheckOuts} out',
           ),
@@ -322,6 +319,8 @@ class _HeroMetricColumn extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final c = context.designColors;
+    final t = context.designText;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -334,25 +333,23 @@ class _HeroMetricColumn extends StatelessWidget {
                 label,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w500,
-                  color: Colors.white.withValues(alpha: 0.78),
+                style: t.caption.copyWith(
+                  color: c.onBrand.withValues(alpha: 0.78),
                 ),
               ),
             ),
           ],
         ),
-        const SizedBox(height: 4),
+        const SizedBox(height: DesignSpacing.s4),
         Text(
           value,
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
-          style: const TextStyle(
+          style: t.moneyTitle.copyWith(
             fontSize: 19,
             fontWeight: FontWeight.w800,
             letterSpacing: -0.4,
-            color: Colors.white,
+            color: c.onBrand,
           ),
         ),
       ],
@@ -373,11 +370,16 @@ class _BedPillStat extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final c = context.designColors;
+    final t = context.designText;
     return Expanded(
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-        decoration: AppShapes.decoration(
-          color: Colors.black.withValues(alpha: 0.22),
+        padding: const EdgeInsets.symmetric(
+          horizontal: DesignSpacing.s8,
+          vertical: 6,
+        ),
+        decoration: DesignRadii.decoration(
+          color: c.scrim.withValues(alpha: 0.35),
           radius: 10,
         ),
         child: Column(
@@ -393,16 +395,16 @@ class _BedPillStat extends StatelessWidget {
                     shape: BoxShape.circle,
                   ),
                 ),
-                const SizedBox(width: 4),
+                const SizedBox(width: DesignSpacing.s4),
                 Flexible(
                   child: Text(
                     label,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
+                    style: t.caption.copyWith(
                       fontSize: 10,
                       fontWeight: FontWeight.w600,
-                      color: Colors.white.withValues(alpha: 0.78),
+                      color: c.onBrand.withValues(alpha: 0.78),
                     ),
                   ),
                 ),
@@ -411,11 +413,10 @@ class _BedPillStat extends StatelessWidget {
             const SizedBox(height: 2),
             Text(
               value,
-              style: const TextStyle(
-                fontSize: 14,
+              style: t.bodyStrong.copyWith(
                 fontWeight: FontWeight.w800,
-                color: Colors.white,
-              ),
+                color: c.onBrand,
+              ).tabular,
             ),
           ],
         ),
@@ -435,11 +436,13 @@ class _AnimatedOccupancyRing extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final c = context.designColors;
+    final t = context.designText;
     final clamped = percent.clamp(0.0, 100.0);
     return TweenAnimationBuilder<double>(
       tween: Tween<double>(begin: 0.0, end: clamped),
-      duration: const Duration(milliseconds: 780),
-      curve: Curves.easeOutCubic,
+      duration: DesignMotion.resolve(context, const Duration(milliseconds: 780)),
+      curve: DesignMotion.standard,
       builder: (context, value, _) {
         return SizedBox(
           width: 88,
@@ -447,8 +450,8 @@ class _AnimatedOccupancyRing extends StatelessWidget {
           child: CustomPaint(
             painter: _OccupancyRingPainter(
               progress: value / 100.0,
-              trackColor: Colors.white.withValues(alpha: 0.20),
-              progressColor: isDarkHero ? AppColors.brandRose : Colors.white,
+              trackColor: c.onBrand.withValues(alpha: 0.20),
+              progressColor: isDarkHero ? c.brandPrimary : c.onBrand,
             ),
             child: Center(
               child: Column(
@@ -456,21 +459,21 @@ class _AnimatedOccupancyRing extends StatelessWidget {
                 children: [
                   Text(
                     '${value.round()}%',
-                    style: const TextStyle(
+                    style: t.moneyTitle.copyWith(
                       fontSize: 21,
                       fontWeight: FontWeight.w800,
                       letterSpacing: -0.6,
-                      color: Colors.white,
+                      color: c.onBrand,
                       height: 1.0,
                     ),
                   ),
                   const SizedBox(height: 2),
                   Text(
                     'Filled',
-                    style: TextStyle(
+                    style: t.caption.copyWith(
                       fontSize: 10,
                       fontWeight: FontWeight.w600,
-                      color: Colors.white.withValues(alpha: 0.75),
+                      color: c.onBrand.withValues(alpha: 0.75),
                     ),
                   ),
                 ],

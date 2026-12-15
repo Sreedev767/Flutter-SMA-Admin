@@ -1,9 +1,8 @@
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 
-import '../../../../core/design_system/design_system.dart';
+import '../../../../core/design/design.dart';
 import '../../../authentication/application/auth_notifier.dart';
 import '../../../authentication/domain/entities/biometric_status.dart';
 import '../../application/settings_notifier.dart';
@@ -18,19 +17,8 @@ class SettingsPage extends ConsumerWidget {
     final authState = ref.watch(authNotifierProvider);
     final authNotifier = ref.read(authNotifierProvider.notifier);
 
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final bgColor = isDark
-        ? AppColors.darkBackground
-        : AppColors.lightBackground;
-    final textColor = isDark
-        ? AppColors.darkTextPrimary
-        : AppColors.lightTextPrimary;
-    final secondaryColor = isDark
-        ? AppColors.darkTextSecondary
-        : AppColors.lightTextSecondary;
-    final dividerColor = isDark
-        ? AppColors.darkSeparator
-        : AppColors.lightGroupedSeparator;
+    final c = context.designColors;
+    final t = context.designText;
 
     final bool biometricSupported =
         authState.biometricAvailability != BiometricAvailability.unsupported &&
@@ -48,175 +36,153 @@ class SettingsPage extends ConsumerWidget {
     };
 
     return Scaffold(
-      backgroundColor: bgColor,
-      appBar: IosMinimalAppBar(
+      backgroundColor: c.background,
+      appBar: const DrillDownHeader(
         title: 'Settings',
-        onBack: () {
-          if (context.canPop()) {
-            context.pop();
-          } else {
-            context.go('/account');
-          }
-        },
+        fallbackRoute: '/account',
       ),
       body: SingleChildScrollView(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
-        child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 520),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                _SectionHeader(label: 'APPEARANCE & PREFERENCES'),
-                IosG2Card(
-                  padding: EdgeInsets.zero,
-                  child: Column(
-                    children: [
-                      _ValueRow(
-                        icon: CupertinoIcons.sun_max,
-                        title: 'Appearance',
-                        subtitle: 'Switch between Light, OLED Dark, or System',
-                        value: settingsState.themeModeName,
-                        onTap: () => _showThemeSheet(context, ref),
-                        textColor: textColor,
-                        secondaryColor: secondaryColor,
-                      ),
-                      Divider(height: 1, color: dividerColor),
-                      _ValueRow(
-                        icon: CupertinoIcons.globe,
-                        title: 'Language',
-                        subtitle: 'App display language',
-                        value: settingsState.language,
-                        onTap: () => _showLanguageSheet(context, ref),
-                        textColor: textColor,
-                        secondaryColor: secondaryColor,
-                      ),
-                      Divider(height: 1, color: dividerColor),
-                      _SwitchRow(
-                        icon: CupertinoIcons.lock_shield,
-                        title: 'Biometric Lock',
-                        subtitle: biometricSubtitle,
-                        value: authState.isBiometricEnabled,
-                        onChanged: biometricSupported
-                            ? (enabled) async {
-                                if (enabled) {
-                                  final ok = await authNotifier
-                                      .enableBiometrics();
-                                  if (!ok && context.mounted) {
-                                    ScaffoldMessenger.of(context).showSnackBar(
-                                      const SnackBar(
-                                        content: Text(
-                                          'Biometric verification failed or was cancelled.',
-                                        ),
-                                        backgroundColor: AppColors.appleRed,
+        padding: const EdgeInsets.symmetric(vertical: DesignSpacing.s16),
+        child: MaxWidthContainer.form(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const _SettingsGroupLabel(label: 'APPEARANCE & PREFERENCES'),
+              AppCard(
+                padding: EdgeInsets.zero,
+                child: Column(
+                  children: [
+                    _ValueRow(
+                      icon: CupertinoIcons.sun_max,
+                      title: 'Appearance',
+                      subtitle: 'Switch between Light, OLED Dark, or System',
+                      value: settingsState.themeModeName,
+                      onTap: () => _showThemeSheet(context, ref),
+                    ),
+                    Divider(height: 1, color: c.divider),
+                    _ValueRow(
+                      icon: CupertinoIcons.globe,
+                      title: 'Language',
+                      subtitle: 'App display language',
+                      value: settingsState.language,
+                      onTap: () => _showLanguageSheet(context, ref),
+                    ),
+                    Divider(height: 1, color: c.divider),
+                    _SwitchRow(
+                      icon: CupertinoIcons.lock_shield,
+                      title: 'Biometric Lock',
+                      subtitle: biometricSubtitle,
+                      value: authState.isBiometricEnabled,
+                      onChanged: biometricSupported
+                          ? (enabled) async {
+                              if (enabled) {
+                                final ok = await authNotifier
+                                    .enableBiometrics();
+                                if (!ok && context.mounted) {
+                                  final snackColors = context.designColors;
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    SnackBar(
+                                      content: const Text(
+                                        'Biometric verification failed or was cancelled.',
                                       ),
-                                    );
-                                  }
-                                } else {
-                                  await authNotifier.disableBiometrics();
+                                      backgroundColor:
+                                          snackColors.danger.accent,
+                                      behavior: SnackBarBehavior.floating,
+                                    ),
+                                  );
                                 }
+                              } else {
+                                await authNotifier.disableBiometrics();
                               }
-                            : null,
-                        textColor: textColor,
-                        secondaryColor: secondaryColor,
-                      ),
-                      Divider(height: 1, color: dividerColor),
-                      _SwitchRow(
-                        icon: CupertinoIcons.speaker_2,
-                        title: 'In-App Sound',
-                        subtitle: 'Subtle audio cues for operational actions',
-                        value: settingsState.soundEnabled,
-                        onChanged: (val) => settingsNotifier.toggleSound(val),
-                        textColor: textColor,
-                        secondaryColor: secondaryColor,
-                      ),
-                      Divider(height: 1, color: dividerColor),
-                      _SwitchRow(
-                        icon: CupertinoIcons.bell_slash,
-                        title: 'Pause Notifications',
-                        subtitle: 'Temporarily mute non-critical alerts',
-                        value: settingsState.pauseNotifications,
-                        onChanged: (val) =>
-                            settingsNotifier.togglePauseNotifications(val),
-                        textColor: textColor,
-                        secondaryColor: secondaryColor,
-                      ),
-                    ],
-                  ),
+                            }
+                          : null,
+                    ),
+                    Divider(height: 1, color: c.divider),
+                    _SwitchRow(
+                      icon: CupertinoIcons.speaker_2,
+                      title: 'In-App Sound',
+                      subtitle: 'Subtle audio cues for operational actions',
+                      value: settingsState.soundEnabled,
+                      onChanged: (val) => settingsNotifier.toggleSound(val),
+                    ),
+                    Divider(height: 1, color: c.divider),
+                    _SwitchRow(
+                      icon: CupertinoIcons.bell_slash,
+                      title: 'Pause Notifications',
+                      subtitle: 'Temporarily mute non-critical alerts',
+                      value: settingsState.pauseNotifications,
+                      onChanged: (val) =>
+                          settingsNotifier.togglePauseNotifications(val),
+                    ),
+                  ],
                 ),
-                const SizedBox(height: 22),
-                _SectionHeader(label: 'PERMISSIONS'),
-                IosG2Card(
-                  padding: EdgeInsets.zero,
-                  child: _SwitchRow(
-                    icon: CupertinoIcons.location,
-                    title: 'Location Access',
-                    subtitle: 'Enable location-based property services',
-                    value: settingsState.locationAccess,
-                    onChanged: (val) =>
-                        settingsNotifier.toggleLocationAccess(val),
-                    textColor: textColor,
-                    secondaryColor: secondaryColor,
-                  ),
+              ),
+              const SizedBox(height: DesignSpacing.s24),
+              const _SettingsGroupLabel(label: 'PERMISSIONS'),
+              AppCard(
+                padding: EdgeInsets.zero,
+                child: _SwitchRow(
+                  icon: CupertinoIcons.location,
+                  title: 'Location Access',
+                  subtitle: 'Enable location-based property services',
+                  value: settingsState.locationAccess,
+                  onChanged: (val) =>
+                      settingsNotifier.toggleLocationAccess(val),
                 ),
-                const SizedBox(height: 24),
-                _SectionHeader(label: 'ACCOUNT & PRIVACY'),
-                IosG2Card(
-                  padding: const EdgeInsets.all(16),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          Container(
-                            width: 36,
-                            height: 36,
-                            decoration: AppShapes.decoration(
-                              color: AppColors.appleRed.withValues(alpha: 0.12),
-                              radius: 10,
-                            ),
-                            child: const Icon(
-                              CupertinoIcons.trash,
-                              color: AppColors.appleRed,
-                              size: 18,
-                            ),
+              ),
+              const SizedBox(height: DesignSpacing.s24),
+              const _SettingsGroupLabel(label: 'ACCOUNT & PRIVACY'),
+              AppCard(
+                padding: const EdgeInsets.all(DesignSpacing.s16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Row(
+                      children: [
+                        Container(
+                          width: 36,
+                          height: 36,
+                          decoration: DesignRadii.decoration(
+                            color: c.danger.background,
+                            radius: DesignRadii.chip,
+                            borderColor: c.danger.border,
                           ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: Text(
-                              'Deregister Account',
-                              style: TextStyle(
-                                fontSize: 15.5,
-                                fontWeight: FontWeight.w700,
-                                color: textColor,
-                              ),
-                            ),
+                          child: Icon(
+                            CupertinoIcons.trash,
+                            color: c.danger.accent,
+                            size: 18,
                           ),
-                        ],
-                      ),
-                      const SizedBox(height: 8),
-                      Text(
-                        'Permanently schedule closure of your owner account and revoke all active sessions under DPDP Act 2023 compliance.',
-                        style: TextStyle(
-                          fontSize: 13,
-                          color: secondaryColor,
-                          height: 1.4,
                         ),
-                      ),
-                      const SizedBox(height: 14),
-                      IosG2Button(
-                        label: 'Request Account Closure',
-                        variant: IosG2ButtonVariant.destructive,
-                        height: 46,
-                        onPressed: () =>
-                            _showDeregisterConfirmationDialog(context),
-                      ),
-                    ],
-                  ),
+                        const SizedBox(width: DesignSpacing.s12),
+                        Expanded(
+                          child: Text(
+                            'Deregister Account',
+                            style: t.titleSmall.copyWith(
+                              fontWeight: FontWeight.w700,
+                              color: c.textPrimary,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: DesignSpacing.s8),
+                    Text(
+                      'Permanently schedule closure of your owner account and revoke all active sessions under DPDP Act 2023 compliance.',
+                      style: t.body.copyWith(color: c.textSecondary),
+                    ),
+                    const SizedBox(height: DesignSpacing.s16),
+                    AppButton(
+                      label: 'Request Account Closure',
+                      variant: AppButtonVariant.destructive,
+                      expand: true,
+                      onPressed: () =>
+                          _showDeregisterConfirmationDialog(context),
+                    ),
+                  ],
                 ),
-                const SizedBox(height: 24),
-              ],
-            ),
+              ),
+              const SizedBox(height: DesignSpacing.s24),
+            ],
           ),
         ),
       ),
@@ -226,109 +192,137 @@ class SettingsPage extends ConsumerWidget {
   void _showThemeSheet(BuildContext context, WidgetRef ref) {
     final current = ref.read(settingsNotifierProvider).themeModeName;
     const options = ['System', 'Light', 'Dark'];
-    showIosG2BottomSheet<void>(
+    showDesignBottomSheet<void>(
       context: context,
       title: 'Appearance',
       subtitle: 'Choose your preferred visual theme',
-      builder: (sheetCtx) => Column(
-        mainAxisSize: MainAxisSize.min,
-        children: options.map((option) {
-          final isSelected = option == current;
-          return ListTile(
-            contentPadding: const EdgeInsets.symmetric(horizontal: 4),
-            title: Text(
-              option == 'Dark' ? 'OLED Dark' : option,
-              style: const TextStyle(fontWeight: FontWeight.w600),
-            ),
-            trailing: isSelected
-                ? const Icon(
-                    CupertinoIcons.checkmark_alt,
-                    color: AppColors.brandRose,
-                  )
-                : null,
-            onTap: () {
-              ref.read(settingsNotifierProvider.notifier).setThemeMode(option);
-              Navigator.of(sheetCtx).pop();
-            },
-          );
-        }).toList(),
-      ),
+      bodyBuilder: (sheetCtx) {
+        final c = sheetCtx.designColors;
+        final t = sheetCtx.designText;
+        return Column(
+          mainAxisSize: MainAxisSize.min,
+          children: options.map((option) {
+            final isSelected = option == current;
+            return ListTile(
+              contentPadding: const EdgeInsets.symmetric(
+                horizontal: DesignSpacing.s4,
+              ),
+              minVerticalPadding: DesignSpacing.s12,
+              title: Text(
+                option == 'Dark' ? 'OLED Dark' : option,
+                style: t.bodyStrong.copyWith(color: c.textPrimary),
+              ),
+              trailing: isSelected
+                  ? Icon(
+                      CupertinoIcons.checkmark_alt,
+                      color: c.brandPrimary,
+                    )
+                  : null,
+              onTap: () {
+                ref.read(settingsNotifierProvider.notifier).setThemeMode(option);
+                Navigator.of(sheetCtx).pop();
+              },
+            );
+          }).toList(),
+        );
+      },
     );
   }
 
   void _showLanguageSheet(BuildContext context, WidgetRef ref) {
     final current = ref.read(settingsNotifierProvider).language;
     const languages = ['English', 'Hindi', 'Malayalam', 'Tamil', 'Kannada'];
-    showIosG2BottomSheet<void>(
+    showDesignBottomSheet<void>(
       context: context,
       title: 'Display Language',
-      builder: (sheetCtx) => Column(
-        mainAxisSize: MainAxisSize.min,
-        children: languages.map((lang) {
-          final isSelected = lang == current;
-          return ListTile(
-            contentPadding: const EdgeInsets.symmetric(horizontal: 4),
-            title: Text(
-              lang,
-              style: const TextStyle(fontWeight: FontWeight.w500),
-            ),
-            trailing: isSelected
-                ? const Icon(
-                    CupertinoIcons.checkmark_alt,
-                    color: AppColors.brandRose,
-                  )
-                : null,
-            onTap: () {
-              ref.read(settingsNotifierProvider.notifier).setLanguage(lang);
-              Navigator.of(sheetCtx).pop();
-            },
-          );
-        }).toList(),
-      ),
+      bodyBuilder: (sheetCtx) {
+        final c = sheetCtx.designColors;
+        final t = sheetCtx.designText;
+        return Column(
+          mainAxisSize: MainAxisSize.min,
+          children: languages.map((lang) {
+            final isSelected = lang == current;
+            return ListTile(
+              contentPadding: const EdgeInsets.symmetric(
+                horizontal: DesignSpacing.s4,
+              ),
+              minVerticalPadding: DesignSpacing.s12,
+              title: Text(
+                lang,
+                style: t.bodyLarge.copyWith(
+                  fontWeight: FontWeight.w500,
+                  color: c.textPrimary,
+                ),
+              ),
+              trailing: isSelected
+                  ? Icon(
+                      CupertinoIcons.checkmark_alt,
+                      color: c.brandPrimary,
+                    )
+                  : null,
+              onTap: () {
+                ref.read(settingsNotifierProvider.notifier).setLanguage(lang);
+                Navigator.of(sheetCtx).pop();
+              },
+            );
+          }).toList(),
+        );
+      },
     );
   }
 
   void _showDeregisterConfirmationDialog(BuildContext context) {
+    final c = context.designColors;
+    final t = context.designText;
     showDialog<void>(
       context: context,
       useRootNavigator: true,
       builder: (dialogContext) => AlertDialog(
-        shape: AppShapes.card(),
-        title: const Row(
+        backgroundColor: c.surface,
+        shape: DesignRadii.cardShape(side: BorderSide(color: c.divider)),
+        title: Row(
           children: [
             Icon(
               CupertinoIcons.exclamationmark_triangle_fill,
-              color: AppColors.appleRed,
+              color: c.danger.accent,
               size: 22,
             ),
-            SizedBox(width: 8),
-            Text('Deregister Account?'),
+            const SizedBox(width: DesignSpacing.s8),
+            Expanded(
+              child: Text(
+                'Deregister Account?',
+                style: t.title.copyWith(color: c.textPrimary),
+              ),
+            ),
           ],
         ),
-        content: const Text(
+        content: Text(
           'Are you sure you want to submit an account closure request? All sessions will be revoked and data purged after the statutory retention window.',
+          style: t.body.copyWith(color: c.textSecondary),
         ),
         actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext),
-            child: const Text('Cancel'),
+          AppButton(
+            label: 'Cancel',
+            variant: AppButtonVariant.text,
+            size: AppButtonSize.compact,
+            onPressed: () => Navigator.of(dialogContext).pop(),
           ),
-          ElevatedButton(
+          AppButton(
+            label: 'Confirm',
+            variant: AppButtonVariant.destructive,
+            size: AppButtonSize.compact,
             onPressed: () {
-              Navigator.pop(dialogContext);
+              Navigator.of(dialogContext).pop();
               ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(
-                  content: Text('Account deregistration request submitted.'),
-                  backgroundColor: AppColors.appleRed,
+                SnackBar(
+                  content: const Text(
+                    'Account deregistration request submitted.',
+                  ),
+                  backgroundColor: c.danger.accent,
                   behavior: SnackBarBehavior.floating,
                 ),
               );
             },
-            style: ElevatedButton.styleFrom(
-              backgroundColor: AppColors.appleRed,
-              foregroundColor: Colors.white,
-            ),
-            child: const Text('Confirm'),
           ),
         ],
       ),
@@ -336,24 +330,28 @@ class SettingsPage extends ConsumerWidget {
   }
 }
 
-class _SectionHeader extends StatelessWidget {
+class _SettingsGroupLabel extends StatelessWidget {
   final String label;
-  const _SectionHeader({required this.label});
+  const _SettingsGroupLabel({required this.label});
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    return Padding(
-      padding: const EdgeInsets.only(left: 4, bottom: 8),
-      child: Text(
-        label,
-        style: TextStyle(
-          fontSize: 12,
-          fontWeight: FontWeight.w600,
-          letterSpacing: 0.6,
-          color: isDark
-              ? AppColors.darkTextSecondary
-              : AppColors.lightTextSecondary,
+    final c = context.designColors;
+    final t = context.designText;
+    return Semantics(
+      header: true,
+      child: Padding(
+        padding: const EdgeInsets.only(
+          left: DesignSpacing.s4,
+          bottom: DesignSpacing.s8,
+        ),
+        child: Text(
+          label,
+          style: t.caption.copyWith(
+            fontWeight: FontWeight.w600,
+            letterSpacing: 0.6,
+            color: c.textSecondary,
+          ),
         ),
       ),
     );
@@ -366,8 +364,6 @@ class _SwitchRow extends StatelessWidget {
   final String? subtitle;
   final bool value;
   final ValueChanged<bool>? onChanged;
-  final Color textColor;
-  final Color secondaryColor;
 
   const _SwitchRow({
     required this.icon,
@@ -375,51 +371,59 @@ class _SwitchRow extends StatelessWidget {
     this.subtitle,
     required this.value,
     required this.onChanged,
-    required this.textColor,
-    required this.secondaryColor,
   });
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-      child: Row(
-        children: [
-          Icon(icon, size: 21, color: textColor),
-          const SizedBox(width: 14),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  title,
-                  style: TextStyle(
-                    fontSize: 15,
-                    fontWeight: FontWeight.w600,
-                    color: textColor,
-                  ),
-                ),
-                if (subtitle != null && subtitle!.isNotEmpty) ...[
-                  const SizedBox(height: 2),
+    final c = context.designColors;
+    final t = context.designText;
+
+    return ConstrainedBox(
+      constraints: const BoxConstraints(
+        minHeight: DesignSpacing.minTouchTarget,
+      ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(
+          horizontal: DesignSpacing.s16,
+          vertical: DesignSpacing.s12,
+        ),
+        child: Row(
+          children: [
+            Icon(icon, size: 21, color: c.textPrimary),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
                   Text(
-                    subtitle!,
-                    style: TextStyle(
-                      fontSize: 12,
-                      color: secondaryColor,
-                      height: 1.3,
+                    title,
+                    style: t.bodyLarge.copyWith(
+                      fontWeight: FontWeight.w600,
+                      color: c.textPrimary,
                     ),
                   ),
+                  if (subtitle != null && subtitle!.isNotEmpty) ...[
+                    const SizedBox(height: 2),
+                    Text(
+                      subtitle!,
+                      style: t.caption.copyWith(color: c.textSecondary),
+                    ),
+                  ],
                 ],
-              ],
+              ),
             ),
-          ),
-          const SizedBox(width: 10),
-          CupertinoSwitch(
-            value: value,
-            activeTrackColor: AppColors.brandRose,
-            onChanged: onChanged,
-          ),
-        ],
+            const SizedBox(width: 10),
+            Semantics(
+              label: title,
+              toggled: value,
+              child: CupertinoSwitch(
+                value: value,
+                activeTrackColor: c.brandPrimary,
+                onChanged: onChanged,
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -431,8 +435,6 @@ class _ValueRow extends StatelessWidget {
   final String? subtitle;
   final String value;
   final VoidCallback onTap;
-  final Color textColor;
-  final Color secondaryColor;
 
   const _ValueRow({
     required this.icon,
@@ -440,57 +442,69 @@ class _ValueRow extends StatelessWidget {
     this.subtitle,
     required this.value,
     required this.onTap,
-    required this.textColor,
-    required this.secondaryColor,
   });
 
   @override
   Widget build(BuildContext context) {
-    return InkWell(
-      onTap: onTap,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-        child: Row(
-          children: [
-            Icon(icon, size: 21, color: textColor),
-            const SizedBox(width: 14),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    title,
-                    style: TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w600,
-                      color: textColor,
-                    ),
-                  ),
-                  if (subtitle != null && subtitle!.isNotEmpty) ...[
-                    const SizedBox(height: 2),
-                    Text(
-                      subtitle!,
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: secondaryColor,
+    final c = context.designColors;
+    final t = context.designText;
+
+    return Semantics(
+      button: true,
+      label: '$title: $value',
+      child: InkWell(
+        onTap: onTap,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(
+            minHeight: DesignSpacing.minTouchTarget,
+          ),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(
+              horizontal: DesignSpacing.s16,
+              vertical: 14,
+            ),
+            child: Row(
+              children: [
+                Icon(icon, size: 21, color: c.textPrimary),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        title,
+                        style: t.bodyLarge.copyWith(
+                          fontWeight: FontWeight.w600,
+                          color: c.textPrimary,
+                        ),
                       ),
-                    ),
-                  ],
-                ],
-              ),
+                      if (subtitle != null && subtitle!.isNotEmpty) ...[
+                        const SizedBox(height: 2),
+                        Text(
+                          subtitle!,
+                          style: t.caption.copyWith(color: c.textSecondary),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+                const SizedBox(width: DesignSpacing.s8),
+                Text(
+                  value,
+                  style: t.body.copyWith(
+                    fontWeight: FontWeight.w500,
+                    color: c.textSecondary,
+                  ),
+                ),
+                const SizedBox(width: 6),
+                Icon(
+                  CupertinoIcons.chevron_right,
+                  size: 15,
+                  color: c.textSecondary,
+                ),
+              ],
             ),
-            const SizedBox(width: 8),
-            Text(
-              value,
-              style: TextStyle(
-                fontSize: 14,
-                fontWeight: FontWeight.w500,
-                color: secondaryColor,
-              ),
-            ),
-            const SizedBox(width: 6),
-            Icon(CupertinoIcons.chevron_right, size: 15, color: secondaryColor),
-          ],
+          ),
         ),
       ),
     );

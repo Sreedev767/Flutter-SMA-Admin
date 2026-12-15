@@ -10,10 +10,10 @@ void main() {
       expect(PropertySubType.fromString('Hotel'), PropertySubType.hotel);
       expect(PropertySubType.fromString('Tourist Stay / Tent'), PropertySubType.stay);
 
-      expect(PropertySubType.hostel.asset3dPath, 'assets/images/property/hostel_3d.jpg');
-      expect(PropertySubType.pg.asset3dPath, 'assets/images/property/pg_3d.jpg');
-      expect(PropertySubType.hotel.asset3dPath, 'assets/images/property/hotel_3d.jpg');
-      expect(PropertySubType.stay.asset3dPath, 'assets/images/property/stay_3d.jpg');
+      expect(PropertySubType.hostel.asset3dPath, 'assets/images/property/hostel_3d.png');
+      expect(PropertySubType.pg.asset3dPath, 'assets/images/property/pg_3d.png');
+      expect(PropertySubType.hotel.asset3dPath, 'assets/images/property/hotel_3d.png');
+      expect(PropertySubType.stay.asset3dPath, 'assets/images/property/stay_3d.png');
 
       expect(PropertySubType.hostel.archetype, PropertyType.hostel);
       expect(PropertySubType.pg.archetype, PropertyType.hostel);

@@ -4,17 +4,18 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../../core/adaptive/domain/policies/permission_policy.dart';
-import '../../../../core/design_system/design_system.dart';
+import '../../../../core/design/design.dart';
+import '../../../../core/design_system/design_system.dart' show Property3DThumb;
 import '../../../../core/router/safe_navigation.dart';
 import '../../../../core/security/permissions/permissions_provider.dart';
 import '../../../../core/security/subscription/property_subscription_provider.dart';
 import '../../../../core/security/subscription/subscription_quota_card.dart';
-import '../../../../core/theme/app_theme.dart';
 import '../../../authentication/application/auth_notifier.dart';
 import '../../../dashboard/application/dashboard_notifier.dart';
 import '../../../dashboard/presentation/widgets/navigation/floating_bottom_nav.dart';
 import '../../../rooms/application/rooms_notifier.dart';
 import '../../application/account_notifier.dart';
+import '../../application/account_state.dart';
 
 /// Streamlined Account & Workspace Setup Hub (`/account`, `IA-03`).
 ///
@@ -34,7 +35,8 @@ class AccountPage extends ConsumerWidget {
     final accountState = ref.watch(accountNotifierProvider);
     final authNotifier = ref.read(authNotifierProvider.notifier);
     final authUser = ref.watch(authNotifierProvider).user;
-    final permissions = ref.watch(permissionsProvider).valueOrNull;
+    final permissionsAsync = ref.watch(permissionsProvider);
+    final permissions = permissionsAsync.valueOrNull;
     final subscriptionSnapshot = ref
         .watch(propertySubscriptionProvider)
         .valueOrNull;
@@ -56,33 +58,33 @@ class AccountPage extends ConsumerWidget {
     final activeProp = ref.watch(activePropertyProvider);
     final activeSubType = ref.watch(activePropertySubTypeProvider);
 
-    final theme = Theme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
-
-    final bgColor = isDark ? AppTheme.darkBackground : AppTheme.lightBackground;
-    final surfaceColor =
-        isDark ? AppTheme.cardDarkBackground : AppTheme.cardLightBackground;
-    final textPrimary =
-        isDark ? AppTheme.textPrimaryDark : AppTheme.textPrimaryLight;
-    final textSecondary =
-        isDark ? AppTheme.textSecondaryDark : AppTheme.textSecondaryLight;
-    final dividerColor =
-        isDark ? AppTheme.hairlineDividerDark : AppTheme.hairlineDividerLight;
+    final c = context.designColors;
+    final t = context.designText;
 
     final info = accountState.accountInfo;
-    final displayName = info.fullName.isNotEmpty
-        ? info.fullName
-        : (authUser.fullName.isNotEmpty
-              ? authUser.fullName
-              : (authUser.email.isNotEmpty
-                    ? authUser.email.split('@').first
+    // DS-08: Guard against whitespace-only names so initial extraction never throws.
+    final trimmedInfoName = info.fullName.trim();
+    final trimmedAuthName = authUser.fullName.trim();
+    final trimmedAuthEmail = authUser.email.trim();
+    final displayName = trimmedInfoName.isNotEmpty
+        ? trimmedInfoName
+        : (trimmedAuthName.isNotEmpty
+              ? trimmedAuthName
+              : (trimmedAuthEmail.isNotEmpty
+                    ? trimmedAuthEmail.split('@').first
                     : 'DormIn User'));
-    final displayEmail = info.email.isNotEmpty ? info.email : authUser.email;
-    final userRole = info.role.isNotEmpty
-        ? info.role
-        : (authUser.role.isNotEmpty
-              ? authUser.role
+    final displayEmail = info.email.trim().isNotEmpty
+        ? info.email.trim()
+        : trimmedAuthEmail;
+    final userRole = info.role.trim().isNotEmpty
+        ? info.role.trim()
+        : (authUser.role.trim().isNotEmpty
+              ? authUser.role.trim()
               : (isOwner ? 'Property Owner' : 'Staff'));
+    final avatarInitials = trimmedInfoName.isNotEmpty
+        ? info.initials
+        : (displayName.isNotEmpty ? displayName[0].toUpperCase() : 'D');
+
     final planName = subscriptionSnapshot != null
         ? subscriptionSnapshot.planName
         : ((permissions?.subscription.planName.isNotEmpty ?? false)
@@ -94,7 +96,9 @@ class AccountPage extends ConsumerWidget {
               : (subscriptionSnapshot.hasActiveSubscription
                     ? 'Active'
                     : 'No Active Plan'))
-        : ((permissions?.subscription.isActive ?? true) ? 'Active' : 'Inactive');
+        : ((permissions?.subscription.isActive ?? true)
+              ? 'Active'
+              : 'Inactive');
     final quotaLine = subscriptionSnapshot != null
         ? (subscriptionSnapshot.maxRooms != null
               ? '${subscriptionSnapshot.effectiveRoomUsage(roomsState.rooms.length)}/${subscriptionSnapshot.maxRooms} rooms${subscriptionSnapshot.maxBeds != null ? ' · ${subscriptionSnapshot.effectiveBedUsage(roomsState.totalBedsCount)}/${subscriptionSnapshot.maxBeds} beds' : ''}'
@@ -102,7 +106,7 @@ class AccountPage extends ConsumerWidget {
         : null;
     final accessibleCount = permissions?.accessibleProperties.length ?? 0;
     final hasProfileImage =
-        info.profileImage != null && info.profileImage!.isNotEmpty;
+        info.profileImage != null && info.profileImage!.trim().isNotEmpty;
 
     void openSubscriptionSheet() {
       if (subscriptionSnapshot != null) {
@@ -127,10 +131,10 @@ class AccountPage extends ConsumerWidget {
         key: const Key('account_row_profile'),
         icon: CupertinoIcons.person_crop_circle,
         title: 'Profile',
-        subtitle: displayEmail.isNotEmpty ? displayEmail : 'Edit personal details',
+        subtitle: displayEmail.isNotEmpty
+            ? displayEmail
+            : 'Edit personal details',
         onTap: () => context.push('/edit-profile'),
-        textColor: textPrimary,
-        subtitleColor: textSecondary,
       ),
       _AccountNavigationRow(
         key: const Key('account_row_subscription'),
@@ -140,8 +144,6 @@ class AccountPage extends ConsumerWidget {
             ? '$planName ($planStatusLabel) · $quotaLine'
             : '$planName ($planStatusLabel)',
         onTap: openSubscriptionSheet,
-        textColor: textPrimary,
-        subtitleColor: textSecondary,
       ),
       if (canViewProperties)
         _AccountNavigationRow(
@@ -150,8 +152,6 @@ class AccountPage extends ConsumerWidget {
           title: 'Properties',
           subtitle: 'Switch properties, edit details & Manage Rooms & Beds',
           onTap: () => context.push('/properties'),
-          textColor: textPrimary,
-          subtitleColor: textSecondary,
         ),
       if (canAccessStaff)
         _AccountNavigationRow(
@@ -160,8 +160,6 @@ class AccountPage extends ConsumerWidget {
           title: 'Staff',
           subtitle: 'Team directory, attendance, tasks & permissions',
           onTap: () => context.push('/staff'),
-          textColor: textPrimary,
-          subtitleColor: textSecondary,
         ),
       _AccountNavigationRow(
         key: const Key('account_row_settings'),
@@ -169,84 +167,52 @@ class AccountPage extends ConsumerWidget {
         title: 'Settings',
         subtitle: 'Appearance, biometrics, notifications & preferences',
         onTap: () => context.push('/settings'),
-        textColor: textPrimary,
-        subtitleColor: textSecondary,
       ),
       _AccountNavigationRow(
         key: const Key('account_row_legal'),
         icon: CupertinoIcons.doc_text,
         title: 'Legal',
         subtitle: 'Terms of service, privacy policy & about DormIn',
-        onTap: () => _showLegalSheet(context, isDark: isDark),
-        textColor: textPrimary,
-        subtitleColor: textSecondary,
+        onTap: () => _showLegalSheet(context),
       ),
     ];
 
+    final showSkeleton =
+        accountState.status == AccountStatus.loading &&
+        trimmedInfoName.isEmpty &&
+        trimmedAuthName.isEmpty;
+
     return Scaffold(
-      backgroundColor: bgColor,
+      backgroundColor: c.background,
       body: Column(
         children: [
-          Container(
-            color: surfaceColor,
-            padding: EdgeInsets.only(top: MediaQuery.of(context).padding.top),
-            child: Container(
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
-              decoration: BoxDecoration(
-                color: surfaceColor,
-                border: Border(
-                  bottom: BorderSide(color: dividerColor, width: 1),
+          TopLevelHeader(
+            title: 'Account',
+            subtitle:
+                '${activeProp?.propertyName ?? 'DormIn Workspace'} · $userRole',
+            leading: Semantics(
+              button: true,
+              label: 'Back to Dashboard',
+              child: IconButton(
+                key: const Key('account_back_button'),
+                tooltip: 'Back',
+                constraints: const BoxConstraints(
+                  minWidth: DesignSpacing.minTouchTarget,
+                  minHeight: DesignSpacing.minTouchTarget,
                 ),
-              ),
-              child: Row(
-                children: [
-                  GestureDetector(
-                    onTap: () => context.safePop(fallbackRoute: '/dashboard'),
-                    child: Container(
-                      width: 36,
-                      height: 36,
-                      decoration: BoxDecoration(
-                        color: isDark
-                            ? AppColors.darkElevatedSurface
-                            : const Color(0xFFF8FAFC),
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(color: dividerColor),
-                      ),
-                      child: Icon(
-                        CupertinoIcons.chevron_back,
-                        color: textPrimary,
-                        size: 18,
-                      ),
-                    ),
+                style: IconButton.styleFrom(
+                  backgroundColor: c.surfaceSecondary,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: DesignRadii.chipBorderRadius,
+                    side: BorderSide(color: c.divider),
                   ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'Account',
-                          style: TextStyle(
-                            fontSize: 22,
-                            fontWeight: FontWeight.w800,
-                            letterSpacing: -0.5,
-                            color: textPrimary,
-                          ),
-                        ),
-                        Text(
-                          '${activeProp?.propertyName ?? 'DormIn Workspace'} · $userRole',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 12.5,
-                            fontWeight: FontWeight.w500,
-                            color: textSecondary,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
+                ),
+                onPressed: () => context.safePop(fallbackRoute: '/dashboard'),
+                icon: Icon(
+                  CupertinoIcons.chevron_back,
+                  color: c.textPrimary,
+                  size: 18,
+                ),
               ),
             ),
           ),
@@ -259,32 +225,52 @@ class AccountPage extends ConsumerWidget {
                     .read(accountNotifierProvider.notifier)
                     .fetchAccountInfo(userId);
               },
-              color: AppTheme.primaryColor,
+              color: c.brandPrimary,
               child: SingleChildScrollView(
                 physics: const AlwaysScrollableScrollPhysics(),
-                padding: const EdgeInsets.fromLTRB(16, 16, 16, 40),
-                child: Center(
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 560),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
+                padding: const EdgeInsets.symmetric(
+                  vertical: DesignSpacing.s16,
+                ),
+                child: MaxWidthContainer.form(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      if (accountState.errorMessage != null &&
+                          accountState.errorMessage!.trim().isNotEmpty) ...[
+                        ErrorState(
+                          title: 'Could not refresh account',
+                          message: accountState.errorMessage!,
+                          retryLabel: 'Retry',
+                          onRetry: () {
+                            final userId =
+                                ref.read(authNotifierProvider).user.userId;
+                            ref
+                                .read(accountNotifierProvider.notifier)
+                                .fetchAccountInfo(userId);
+                          },
+                        ),
+                        const SizedBox(height: DesignSpacing.s16),
+                      ],
+
+                      if (showSkeleton)
+                        const SkeletonLoader.card(lines: 3)
+                      else
                         // Identity Banner
-                        Container(
-                          padding: const EdgeInsets.all(16),
-                          decoration: BoxDecoration(
-                            color: surfaceColor,
-                            borderRadius: BorderRadius.circular(18),
-                            border: Border.all(color: dividerColor, width: 1),
-                          ),
+                        AppCard(
+                          padding: const EdgeInsets.all(DesignSpacing.s16),
                           child: Row(
                             children: [
                               Container(
                                 width: 48,
                                 height: 48,
                                 decoration: BoxDecoration(
-                                  color: const Color(0xFF0F172A),
-                                  borderRadius: BorderRadius.circular(15),
+                                  color: c.isDark
+                                      ? c.brandContainer
+                                      : c.surfaceInverse,
+                                  borderRadius: DesignRadii.tileBorderRadius,
+                                  border: c.isDark
+                                      ? Border.all(color: c.brandBorder)
+                                      : null,
                                   image: hasProfileImage
                                       ? DecorationImage(
                                           image: NetworkImage(
@@ -297,18 +283,16 @@ class AccountPage extends ConsumerWidget {
                                 alignment: Alignment.center,
                                 child: !hasProfileImage
                                     ? Text(
-                                        info.fullName.isNotEmpty
-                                            ? info.initials
-                                            : displayName[0].toUpperCase(),
-                                        style: const TextStyle(
-                                          color: Colors.white,
-                                          fontSize: 18,
-                                          fontWeight: FontWeight.w800,
+                                        avatarInitials,
+                                        style: t.title.copyWith(
+                                          color: c.isDark
+                                              ? c.brandText
+                                              : c.textInverse,
                                         ),
                                       )
                                     : null,
                               ),
-                              const SizedBox(width: 14),
+                              const SizedBox(width: DesignSpacing.s12),
                               Expanded(
                                 child: Column(
                                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -317,11 +301,9 @@ class AccountPage extends ConsumerWidget {
                                       displayName,
                                       maxLines: 1,
                                       overflow: TextOverflow.ellipsis,
-                                      style: TextStyle(
-                                        fontSize: 16.5,
-                                        fontWeight: FontWeight.w800,
-                                        color: textPrimary,
-                                        letterSpacing: -0.3,
+                                      style: t.titleSmall.copyWith(
+                                        fontWeight: FontWeight.w700,
+                                        color: c.textPrimary,
                                       ),
                                     ),
                                     const SizedBox(height: 2),
@@ -331,97 +313,66 @@ class AccountPage extends ConsumerWidget {
                                           : userRole,
                                       maxLines: 1,
                                       overflow: TextOverflow.ellipsis,
-                                      style: TextStyle(
-                                        fontSize: 12.5,
-                                        color: textSecondary,
+                                      style: t.caption.copyWith(
+                                        color: c.textSecondary,
                                       ),
                                     ),
                                   ],
                                 ),
                               ),
+                              const SizedBox(width: DesignSpacing.s8),
                               Property3DThumb.forSubType(
                                 activeSubType,
                                 size: 42,
-                                radius: 12,
+                                radius: DesignRadii.chip,
                               ),
                             ],
                           ),
                         ),
-                        const SizedBox(height: 18),
+                      const SizedBox(height: DesignSpacing.s16),
 
-                        // Trimmed Account & Setup List
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 14),
-                          decoration: BoxDecoration(
-                            color: surfaceColor,
-                            borderRadius: BorderRadius.circular(18),
-                            border: Border.all(color: dividerColor, width: 1),
-                          ),
-                          child: Column(
-                            children: [
-                              for (int i = 0; i < rows.length; i++) ...[
-                                rows[i],
-                                if (i < rows.length - 1)
-                                  Divider(
-                                    color: dividerColor,
-                                    height: 1,
-                                    thickness: 1,
-                                  ),
-                              ],
-                            ],
-                          ),
+                      // Trimmed Account & Setup List
+                      AppCard(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: DesignSpacing.s16,
                         ),
-
-                        const SizedBox(height: 22),
-
-                        // Sign Out Button
-                        SizedBox(
-                          width: double.infinity,
-                          height: 48,
-                          child: OutlinedButton.icon(
-                            key: const Key('account_sign_out_button'),
-                            onPressed: () =>
-                                _showLogoutConfirmation(context, authNotifier),
-                            icon: const Icon(
-                              CupertinoIcons.square_arrow_right,
-                              size: 18,
-                              color: AppColors.brandRose,
-                            ),
-                            label: const Text(
-                              'Sign Out',
-                              style: TextStyle(
-                                fontSize: 15,
-                                fontWeight: FontWeight.w700,
-                                color: AppColors.brandRose,
-                              ),
-                            ),
-                            style: OutlinedButton.styleFrom(
-                              backgroundColor: surfaceColor,
-                              side: BorderSide(
-                                color: AppColors.brandRose.withValues(
-                                  alpha: 0.35,
+                        child: Column(
+                          children: [
+                            for (int i = 0; i < rows.length; i++) ...[
+                              rows[i],
+                              if (i < rows.length - 1)
+                                Divider(
+                                  color: c.divider,
+                                  height: 1,
+                                  thickness: 1,
                                 ),
-                              ),
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(14),
-                              ),
-                            ),
-                          ),
+                            ],
+                          ],
                         ),
-                        const SizedBox(height: 16),
+                      ),
 
-                        Center(
-                          child: Text(
-                            'DormIn v2 · Production Build',
-                            style: theme.textTheme.bodySmall?.copyWith(
-                              fontSize: 12,
-                              color: textSecondary,
-                            ),
-                          ),
+                      const SizedBox(height: DesignSpacing.s24),
+
+                      // Sign Out Button
+                      AppButton(
+                        key: const Key('account_sign_out_button'),
+                        label: 'Sign Out',
+                        variant: AppButtonVariant.secondary,
+                        leadingIcon: CupertinoIcons.square_arrow_right,
+                        expand: true,
+                        onPressed: () =>
+                            _showLogoutConfirmation(context, authNotifier),
+                      ),
+                      const SizedBox(height: DesignSpacing.s16),
+
+                      Center(
+                        child: Text(
+                          'DormIn v2 · Production Build',
+                          style: t.caption.copyWith(color: c.textSecondary),
                         ),
-                        const SizedBox(height: 36),
-                      ],
-                    ),
+                      ),
+                      const SizedBox(height: DesignSpacing.s32),
+                    ],
                   ),
                 ),
               ),
@@ -432,125 +383,68 @@ class AccountPage extends ConsumerWidget {
     );
   }
 
-  void _showLegalSheet(BuildContext context, {required bool isDark}) {
-    final primaryText = isDark
-        ? AppColors.darkTextPrimary
-        : AppColors.lightTextPrimary;
-    final secondaryText = isDark
-        ? AppColors.darkTextSecondary
-        : AppColors.lightTextSecondary;
-
-    showIosG2BottomSheet<void>(
+  void _showLegalSheet(BuildContext context) {
+    showDesignBottomSheet<void>(
       context: context,
       title: 'Legal & About',
       subtitle: 'DormIn Enterprise Property Management Platform',
-      builder: (sheetCtx) => Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          IosG2Card(
-            padding: const EdgeInsets.all(14),
-            onTap: () {
-              Navigator.of(sheetCtx).pop();
-              _showInfoDialog(
-                context,
-                title: 'Terms of Service',
-                content:
-                    'By using DormIn Admin SaaS platform, you agree to our standard enterprise service level terms, data safety regulations, and fair usage guidelines.',
-              );
-            },
-            child: Row(
-              children: [
-                Icon(CupertinoIcons.doc_text, color: primaryText, size: 20),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Text(
-                    'Terms of Service',
-                    style: TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w600,
-                      color: primaryText,
-                    ),
-                  ),
-                ),
-                Icon(
-                  CupertinoIcons.chevron_right,
-                  size: 16,
-                  color: secondaryText,
-                ),
-              ],
+      bodyBuilder: (sheetCtx) {
+        final c = sheetCtx.designColors;
+        final t = sheetCtx.designText;
+        return Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            _LegalSheetRow(
+              icon: CupertinoIcons.doc_text,
+              title: 'Terms of Service',
+              c: c,
+              t: t,
+              onTap: () {
+                Navigator.of(sheetCtx).pop();
+                _showInfoDialog(
+                  context,
+                  title: 'Terms of Service',
+                  content:
+                      'By using DormIn Admin SaaS platform, you agree to our standard enterprise service level terms, data safety regulations, and fair usage guidelines.',
+                );
+              },
             ),
-          ),
-          const SizedBox(height: 10),
-          IosG2Card(
-            padding: const EdgeInsets.all(14),
-            onTap: () {
-              Navigator.of(sheetCtx).pop();
-              _showInfoDialog(
-                context,
-                title: 'Privacy Policy',
-                content:
-                    'DormIn protects administrative and resident data with TLS transport encryption, masked government IDs, and strict per-property access controls.',
-              );
-            },
-            child: Row(
-              children: [
-                Icon(CupertinoIcons.shield, color: primaryText, size: 20),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Text(
-                    'Privacy Policy',
-                    style: TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w600,
-                      color: primaryText,
-                    ),
-                  ),
-                ),
-                Icon(
-                  CupertinoIcons.chevron_right,
-                  size: 16,
-                  color: secondaryText,
-                ),
-              ],
+            const SizedBox(height: DesignSpacing.s12),
+            _LegalSheetRow(
+              icon: CupertinoIcons.shield,
+              title: 'Privacy Policy',
+              c: c,
+              t: t,
+              onTap: () {
+                Navigator.of(sheetCtx).pop();
+                _showInfoDialog(
+                  context,
+                  title: 'Privacy Policy',
+                  content:
+                      'DormIn protects administrative and resident data with TLS transport encryption, masked government IDs, and strict per-property access controls.',
+                );
+              },
             ),
-          ),
-          const SizedBox(height: 10),
-          IosG2Card(
-            padding: const EdgeInsets.all(14),
-            onTap: () {
-              Navigator.of(sheetCtx).pop();
-              _showInfoDialog(
-                context,
-                title: 'About DormIn',
-                content:
-                    'DormIn is an enterprise multi-property management platform for Hostels, PG / Co-Living, Hotels, and Tourist Stays.\n\nSupport: support@dormin.app',
-              );
-            },
-            child: Row(
-              children: [
-                Icon(CupertinoIcons.info_circle, color: primaryText, size: 20),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Text(
-                    'About & Support',
-                    style: TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w600,
-                      color: primaryText,
-                    ),
-                  ),
-                ),
-                Icon(
-                  CupertinoIcons.chevron_right,
-                  size: 16,
-                  color: secondaryText,
-                ),
-              ],
+            const SizedBox(height: DesignSpacing.s12),
+            _LegalSheetRow(
+              icon: CupertinoIcons.info_circle,
+              title: 'About & Support',
+              c: c,
+              t: t,
+              onTap: () {
+                Navigator.of(sheetCtx).pop();
+                _showInfoDialog(
+                  context,
+                  title: 'About DormIn',
+                  content:
+                      'DormIn is an enterprise multi-property management platform for Hostels, PG / Co-Living, Hotels, and Tourist Stays.\n\nSupport: support@dormin.app',
+                );
+              },
             ),
-          ),
-        ],
-      ),
+          ],
+        );
+      },
     );
   }
 
@@ -559,22 +453,21 @@ class AccountPage extends ConsumerWidget {
     required String title,
     required String content,
   }) {
-    final theme = Theme.of(context);
-    showDialog(
+    final c = context.designColors;
+    final t = context.designText;
+    showDialog<void>(
       context: context,
-      builder: (context) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-        title: Text(
-          title,
-          style: theme.textTheme.titleLarge?.copyWith(
-            fontWeight: FontWeight.w700,
-          ),
-        ),
-        content: Text(content, style: theme.textTheme.bodyMedium),
+      builder: (dialogCtx) => AlertDialog(
+        backgroundColor: c.surface,
+        shape: DesignRadii.cardShape(side: BorderSide(color: c.divider)),
+        title: Text(title, style: t.title.copyWith(color: c.textPrimary)),
+        content: Text(content, style: t.body.copyWith(color: c.textSecondary)),
         actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('OK'),
+          AppButton(
+            label: 'OK',
+            variant: AppButtonVariant.text,
+            size: AppButtonSize.compact,
+            onPressed: () => Navigator.of(dialogCtx).pop(),
           ),
         ],
       ),
@@ -585,40 +478,76 @@ class AccountPage extends ConsumerWidget {
     BuildContext context,
     AuthNotifier authNotifier,
   ) {
-    final theme = Theme.of(context);
-    showDialog(
+    final c = context.designColors;
+    final t = context.designText;
+    showDialog<void>(
       context: context,
-      builder: (context) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-        title: Text(
-          'Sign out',
-          style: theme.textTheme.titleLarge?.copyWith(
-            fontWeight: FontWeight.w700,
-          ),
-        ),
+      builder: (dialogCtx) => AlertDialog(
+        backgroundColor: c.surface,
+        shape: DesignRadii.cardShape(side: BorderSide(color: c.divider)),
+        title: Text('Sign out', style: t.title.copyWith(color: c.textPrimary)),
         content: Text(
           'Are you sure you want to sign out of your DormIn account?',
-          style: theme.textTheme.bodyMedium,
+          style: t.body.copyWith(color: c.textSecondary),
         ),
         actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Cancel'),
+          AppButton(
+            label: 'Cancel',
+            variant: AppButtonVariant.text,
+            size: AppButtonSize.compact,
+            onPressed: () => Navigator.of(dialogCtx).pop(),
           ),
-          ElevatedButton(
+          AppButton(
+            label: 'Sign Out',
+            variant: AppButtonVariant.destructive,
+            size: AppButtonSize.compact,
             onPressed: () {
-              Navigator.pop(context);
+              Navigator.of(dialogCtx).pop();
               authNotifier.logout();
             },
-            style: ElevatedButton.styleFrom(
-              backgroundColor: AppTheme.primaryColor,
-              foregroundColor: Colors.white,
-              elevation: 0,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(8),
-              ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _LegalSheetRow extends StatelessWidget {
+  final IconData icon;
+  final String title;
+  final DesignColorTokens c;
+  final DesignTypography t;
+  final VoidCallback onTap;
+
+  const _LegalSheetRow({
+    required this.icon,
+    required this.title,
+    required this.c,
+    required this.t,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return AppCard(
+      radius: DesignRadii.tile,
+      padding: const EdgeInsets.all(DesignSpacing.s16),
+      semanticsLabel: title,
+      onTap: onTap,
+      child: Row(
+        children: [
+          Icon(icon, color: c.textPrimary, size: 20),
+          const SizedBox(width: DesignSpacing.s12),
+          Expanded(
+            child: Text(
+              title,
+              style: t.bodyStrong.copyWith(color: c.textPrimary),
             ),
-            child: const Text('Sign Out'),
+          ),
+          Icon(
+            CupertinoIcons.chevron_right,
+            size: 16,
+            color: c.textSecondary,
           ),
         ],
       ),
@@ -631,8 +560,6 @@ class _AccountNavigationRow extends StatelessWidget {
   final String title;
   final String? subtitle;
   final VoidCallback onTap;
-  final Color textColor;
-  final Color subtitleColor;
 
   const _AccountNavigationRow({
     super.key,
@@ -640,47 +567,62 @@ class _AccountNavigationRow extends StatelessWidget {
     required this.title,
     this.subtitle,
     required this.onTap,
-    required this.textColor,
-    required this.subtitleColor,
   });
 
   @override
   Widget build(BuildContext context) {
-    return InkWell(
-      onTap: onTap,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 15),
-        child: Row(
-          children: [
-            Icon(icon, size: 22, color: textColor),
-            const SizedBox(width: 14),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    title,
-                    style: Theme.of(context).textTheme.bodyLarge?.copyWith(
-                      fontSize: 15.5,
-                      fontWeight: FontWeight.w600,
-                      color: textColor,
-                    ),
+    final c = context.designColors;
+    final t = context.designText;
+
+    return Semantics(
+      button: true,
+      label: subtitle != null && subtitle!.isNotEmpty
+          ? '$title. $subtitle'
+          : title,
+      child: InkWell(
+        onTap: onTap,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(
+            minHeight: DesignSpacing.minTouchTarget,
+          ),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 14),
+            child: Row(
+              children: [
+                Icon(icon, size: 22, color: c.textPrimary),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        title,
+                        style: t.bodyLarge.copyWith(
+                          fontWeight: FontWeight.w600,
+                          color: c.textPrimary,
+                        ),
+                      ),
+                      if (subtitle != null && subtitle!.isNotEmpty) ...[
+                        const SizedBox(height: 2),
+                        Text(
+                          subtitle!,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: t.caption.copyWith(color: c.textSecondary),
+                        ),
+                      ],
+                    ],
                   ),
-                  if (subtitle != null && subtitle!.isNotEmpty) ...[
-                    const SizedBox(height: 2),
-                    Text(
-                      subtitle!,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(fontSize: 12, color: subtitleColor),
-                    ),
-                  ],
-                ],
-              ),
+                ),
+                const SizedBox(width: DesignSpacing.s8),
+                Icon(
+                  CupertinoIcons.chevron_right,
+                  color: c.textSecondary,
+                  size: 17,
+                ),
+              ],
             ),
-            const SizedBox(width: 8),
-            Icon(CupertinoIcons.chevron_right, color: subtitleColor, size: 17),
-          ],
+          ),
         ),
       ),
     );

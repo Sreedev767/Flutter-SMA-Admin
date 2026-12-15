@@ -3,10 +3,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../../../core/design_system/design_system.dart';
+import '../../../../core/design/design.dart';
 import '../../../../core/validation/domain/form_validators.dart';
 import '../../../authentication/application/auth_notifier.dart';
 import '../../application/account_notifier.dart';
+import '../../application/account_state.dart';
 
 class EditProfilePage extends ConsumerStatefulWidget {
   const EditProfilePage({super.key});
@@ -30,13 +31,17 @@ class _EditProfilePageState extends ConsumerState<EditProfilePage> {
     final info = accountState.accountInfo;
 
     _fullNameController = TextEditingController(
-      text: info.fullName.isNotEmpty ? info.fullName : authUser.fullName,
+      text: info.fullName.trim().isNotEmpty
+          ? info.fullName.trim()
+          : authUser.fullName.trim(),
     );
     _phoneController = TextEditingController(
       text: info.mobile ?? '',
     );
     _emailController = TextEditingController(
-      text: info.email.isNotEmpty ? info.email : authUser.email,
+      text: info.email.trim().isNotEmpty
+          ? info.email.trim()
+          : authUser.email.trim(),
     );
     _usernameController = TextEditingController(
       text: info.username,
@@ -66,17 +71,20 @@ class _EditProfilePageState extends ConsumerState<EditProfilePage> {
         );
 
     if (!mounted) return;
+    final c = context.designColors;
 
     if (ok) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Profile saved to server.'),
-          backgroundColor: AppColors.appleGreen,
+        SnackBar(
+          content: const Text('Profile saved to server.'),
+          backgroundColor: c.success.accent,
           behavior: SnackBarBehavior.floating,
         ),
       );
       if (context.canPop()) {
         context.pop();
+      } else {
+        context.go('/account');
       }
     } else {
       final err =
@@ -85,7 +93,7 @@ class _EditProfilePageState extends ConsumerState<EditProfilePage> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(err),
-          backgroundColor: AppColors.appleRed,
+          backgroundColor: c.danger.accent,
           behavior: SnackBarBehavior.floating,
         ),
       );
@@ -95,105 +103,117 @@ class _EditProfilePageState extends ConsumerState<EditProfilePage> {
   @override
   Widget build(BuildContext context) {
     final accountState = ref.watch(accountNotifierProvider);
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final bgColor = isDark
-        ? AppColors.darkBackground
-        : AppColors.lightBackground;
+    final c = context.designColors;
+    final t = context.designText;
 
     return Scaffold(
-      backgroundColor: bgColor,
-      appBar: IosMinimalAppBar(
+      backgroundColor: c.background,
+      appBar: const DrillDownHeader(
         title: 'Edit Profile',
-        onBack: () {
-          if (context.canPop()) {
-            context.pop();
-          } else {
-            context.go('/account');
-          }
-        },
+        fallbackRoute: '/account',
       ),
       body: SingleChildScrollView(
-        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 20),
-        child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 500),
-            child: Form(
-              key: _formKey,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Center(
-                    child: Container(
-                      width: 84,
-                      height: 84,
-                      decoration: AppShapes.decoration(
-                        color: AppColors.brandRose.withValues(alpha: 0.14),
-                        radius: 26,
-                        borderColor: AppColors.brandRose.withValues(alpha: 0.35),
-                      ),
-                      child: Center(
-                        child: Text(
-                          accountState.accountInfo.initials,
-                          style: const TextStyle(
-                            fontSize: 28,
-                            fontWeight: FontWeight.w800,
-                            color: AppColors.brandRose,
-                          ),
-                        ),
+        padding: const EdgeInsets.symmetric(vertical: DesignSpacing.s20),
+        child: MaxWidthContainer.form(
+          child: Form(
+            key: _formKey,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (accountState.errorMessage != null &&
+                    accountState.errorMessage!.trim().isNotEmpty) ...[
+                  ErrorState(
+                    title: 'Profile update issue',
+                    message: accountState.errorMessage!,
+                    retryLabel: 'Retry',
+                    onRetry: () {
+                      final userId =
+                          ref.read(authNotifierProvider).user.userId;
+                      ref
+                          .read(accountNotifierProvider.notifier)
+                          .fetchAccountInfo(userId);
+                    },
+                  ),
+                  const SizedBox(height: DesignSpacing.s16),
+                ],
+                Center(
+                  child: Container(
+                    width: 84,
+                    height: 84,
+                    decoration: DesignRadii.decoration(
+                      color: c.brandContainer,
+                      radius: DesignRadii.sheet,
+                      borderColor: c.brandBorder,
+                    ),
+                    child: Center(
+                      child: Text(
+                        accountState.accountInfo.initials,
+                        style: t.display.copyWith(color: c.brandText),
                       ),
                     ),
                   ),
-                  const SizedBox(height: 24),
-                  IosG2Card(
-                    padding: const EdgeInsets.all(18),
+                ),
+                const SizedBox(height: DesignSpacing.s24),
+                if (accountState.status == AccountStatus.loading &&
+                    _fullNameController.text.isEmpty &&
+                    _emailController.text.isEmpty)
+                  const SkeletonLoader.card(lines: 4)
+                else
+                  AppCard(
+                    padding: const EdgeInsets.all(DesignSpacing.s20),
                     child: Column(
                       children: [
-                        IosG2TextField(
+                        AppTextField(
                           label: 'Full Name',
                           hintText: 'Enter full name',
                           prefixIcon: CupertinoIcons.person,
                           controller: _fullNameController,
+                          showClearButton: true,
+                          showCharacterCounter: true,
                           validator: (v) => FormValidators.fullName(v ?? ''),
                           maxLength: FormValidators.maxNameLength,
                         ),
-                        const SizedBox(height: 14),
-                        IosG2TextField(
+                        const SizedBox(height: DesignSpacing.s16),
+                        AppTextField(
                           label: 'Mobile Number',
                           hintText: '+91 9876543210',
                           prefixIcon: CupertinoIcons.phone,
                           controller: _phoneController,
                           keyboardType: TextInputType.phone,
+                          showClearButton: true,
                           validator: (v) =>
                               FormValidators.mobile(v ?? '', required: false),
                         ),
-                        const SizedBox(height: 14),
-                        IosG2TextField(
+                        const SizedBox(height: DesignSpacing.s16),
+                        AppTextField(
                           label: 'Email Address',
                           hintText: 'name@property.com',
                           prefixIcon: CupertinoIcons.mail,
                           controller: _emailController,
                           keyboardType: TextInputType.emailAddress,
+                          showClearButton: true,
                           validator: (v) =>
                               FormValidators.email(v ?? '', required: true),
                         ),
-                        const SizedBox(height: 14),
-                        IosG2TextField(
+                        const SizedBox(height: DesignSpacing.s16),
+                        AppTextField(
                           label: 'Username',
                           hintText: 'username',
                           prefixIcon: CupertinoIcons.at,
                           controller: _usernameController,
+                          showClearButton: true,
                         ),
                       ],
                     ),
                   ),
-                  const SizedBox(height: 24),
-                  IosG2Button(
-                    label: 'Save Changes',
-                    isLoading: accountState.isSaving,
-                    onPressed: _saveProfile,
-                  ),
-                ],
-              ),
+                const SizedBox(height: DesignSpacing.s24),
+                AppButton(
+                  label: 'Save Changes',
+                  isLoading: accountState.isSaving,
+                  expand: true,
+                  onPressed: _saveProfile,
+                ),
+              ],
             ),
           ),
         ),

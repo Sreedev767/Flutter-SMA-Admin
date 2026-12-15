@@ -3,7 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../core/design_system/design_system.dart';
+import '../../core/design/design.dart';
 import '../../core/router/route_policy.dart';
 import '../../core/security/permissions/permissions_provider.dart';
 import '../../core/security/permissions/user_permissions_model.dart';
@@ -145,33 +145,33 @@ class _RouteCheckingAccessView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final bg = isDark ? AppColors.darkBackground : AppColors.lightBackground;
-    final fg = isDark
-        ? AppColors.darkTextSecondary
-        : AppColors.lightTextSecondary;
+    final c = context.designColors;
+    final t = context.designText;
 
     return Scaffold(
-      backgroundColor: bg,
+      backgroundColor: c.background,
       body: Center(
-        child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const CupertinoActivityIndicator(radius: 14),
-              const SizedBox(height: 14),
-              Text(
-                message,
-                key: const Key('route_checking_access_text'),
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w500,
-                  color: fg,
+        child: MaxWidthContainer.form(
+          padding: const EdgeInsets.all(DesignSpacing.s24),
+          child: Semantics(
+            liveRegion: true,
+            label: message,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                CupertinoActivityIndicator(
+                  radius: 14,
+                  color: c.textSecondary,
                 ),
-              ),
-            ],
+                const SizedBox(height: DesignSpacing.s16),
+                Text(
+                  message,
+                  key: const Key('route_checking_access_text'),
+                  textAlign: TextAlign.center,
+                  style: t.bodyStrong.copyWith(color: c.textSecondary),
+                ),
+              ],
+            ),
           ),
         ),
       ),
@@ -194,71 +194,75 @@ class _RouteAccessDeniedView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final bg = isDark ? AppColors.darkBackground : AppColors.lightBackground;
-    final primary = isDark
-        ? AppColors.darkTextPrimary
-        : AppColors.lightTextPrimary;
-    final secondary = isDark
-        ? AppColors.darkTextSecondary
-        : AppColors.lightTextSecondary;
+    final c = context.designColors;
+    final t = context.designText;
 
     return Scaffold(
-      backgroundColor: bg,
+      backgroundColor: c.background,
       body: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 420),
-          child: Padding(
-            padding: const EdgeInsets.all(24),
-            child: IosG2Card(
-              padding: const EdgeInsets.all(22),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  const Icon(
-                    CupertinoIcons.lock_shield_fill,
-                    size: 38,
-                    color: AppColors.appleRed,
-                  ),
-                  const SizedBox(height: 12),
-                  Text(
-                    'Access Denied',
-                    key: const Key('route_access_denied_title'),
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                      fontSize: 18,
-                      fontWeight: FontWeight.w700,
-                      color: primary,
+        child: MaxWidthContainer.form(
+          padding: const EdgeInsets.all(DesignSpacing.s24),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 420),
+            child: Semantics(
+              container: true,
+              label: 'Access Denied. $message',
+              child: AppCard(
+                borderColor: c.danger.border,
+                padding: const EdgeInsets.all(DesignSpacing.s24),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Center(
+                      child: Container(
+                        width: 56,
+                        height: 56,
+                        decoration: DesignRadii.decoration(
+                          color: c.danger.background,
+                          radius: DesignRadii.tile,
+                          borderColor: c.danger.border,
+                        ),
+                        child: Icon(
+                          CupertinoIcons.lock_shield_fill,
+                          size: 28,
+                          color: c.danger.accent,
+                        ),
+                      ),
                     ),
-                  ),
-                  const SizedBox(height: 8),
-                  Text(
-                    message,
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                      fontSize: 13.5,
-                      height: 1.4,
-                      color: secondary,
+                    const SizedBox(height: DesignSpacing.s16),
+                    Text(
+                      'Access Denied',
+                      key: const Key('route_access_denied_title'),
+                      textAlign: TextAlign.center,
+                      style: t.title.copyWith(color: c.textPrimary),
                     ),
-                  ),
-                  const SizedBox(height: 18),
-                  if (canRetry) ...[
-                    IosG2Button(
-                      key: const Key('route_access_retry_button'),
-                      label: 'Retry Access Check',
-                      leadingIcon: CupertinoIcons.refresh,
-                      onPressed: onRetry,
+                    const SizedBox(height: DesignSpacing.s8),
+                    Text(
+                      message,
+                      textAlign: TextAlign.center,
+                      style: t.body.copyWith(color: c.textSecondary),
                     ),
-                    const SizedBox(height: 10),
+                    const SizedBox(height: DesignSpacing.s20),
+                    if (canRetry) ...[
+                      AppButton(
+                        key: const Key('route_access_retry_button'),
+                        label: 'Retry Access Check',
+                        leadingIcon: CupertinoIcons.refresh,
+                        expand: true,
+                        onPressed: onRetry,
+                      ),
+                      const SizedBox(height: DesignSpacing.s12),
+                    ],
+                    AppButton(
+                      key: const Key('route_access_dashboard_button'),
+                      label: 'Go to Dashboard',
+                      variant: AppButtonVariant.secondary,
+                      expand: true,
+                      onPressed: onBackToDashboard,
+                    ),
                   ],
-                  IosG2Button(
-                    key: const Key('route_access_dashboard_button'),
-                    label: 'Go to Dashboard',
-                    variant: IosG2ButtonVariant.secondary,
-                    onPressed: onBackToDashboard,
-                  ),
-                ],
+                ),
               ),
             ),
           ),

@@ -1,11 +1,11 @@
 import 'dart:async';
 
 import 'package:flutter/cupertino.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../../../../core/adaptive/domain/entities/property_feature_config.dart';
-import '../../../../../core/design_system/design_system.dart';
+import '../../../../../core/design/design.dart';
+import '../../../../../core/design_system/design_system.dart' show Property3DThumb;
 import '../../../domain/entities/plan_entitlement_model.dart';
 
 /// Current Property Management Hub opened from Manage Rooms & Beds or Home.
@@ -30,19 +30,21 @@ void showPropertySetupHubSheet({
   final resolvedSubType =
       subType ?? PropertySubType.fromString(propertyTypeLabel);
 
-  showIosG2BottomSheet<void>(
+  showDesignBottomSheet<void>(
     context: context,
-    heightFactor: 0.90,
+    maxHeightFactor: 0.90,
+    expandToMaxHeight: true,
+    scrollable: false,
     title: propertyName.trim().isNotEmpty
         ? propertyName.trim()
         : resolvedSubType.displayLabel,
     leading: Property3DThumb.forSubType(
       resolvedSubType,
       size: 40,
-      radius: 12,
+      radius: DesignRadii.chip,
       isSelected: true,
     ),
-    builder: (sheetCtx) => _PropertySetupHubBody(
+    bodyBuilder: (sheetCtx) => _PropertySetupHubBody(
       resolvedSubType: resolvedSubType,
       initialFloorCount: initialFloorCount,
       initialFloors: initialFloors,
@@ -110,43 +112,32 @@ class _PropertySetupHubBodyState extends State<_PropertySetupHubBody> {
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final primaryText = isDark
-        ? AppColors.darkTextPrimary
-        : AppColors.lightTextPrimary;
-    final secondaryText = isDark
-        ? AppColors.darkTextSecondary
-        : AppColors.lightTextSecondary;
-    final surfaceCard = isDark
-        ? AppColors.darkElevatedSurface
-        : const Color(0xFFF8FAFC);
-    final borderCol = isDark
-        ? AppColors.darkSeparator
-        : AppColors.lightGroupedSeparator;
+    final c = context.designColors;
+    final t = context.designText;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        // Compact Isometric Property Showcase Banner (single clean line)
+        // Compact Isometric Property Showcase Banner
         Container(
           padding: const EdgeInsets.all(14),
-          decoration: AppShapes.decoration(
-            color: surfaceCard,
-            radius: 18,
-            borderColor: borderCol,
+          decoration: DesignRadii.decoration(
+            color: c.surfaceSecondary,
+            radius: DesignRadii.card,
+            borderColor: c.divider,
           ),
           child: Row(
             children: [
               Property3DThumb.forSubType(
                 widget.resolvedSubType,
                 size: 68,
-                radius: 16,
+                radius: DesignRadii.tile,
                 isSelected: true,
               ),
               const SizedBox(width: 14),
               Expanded(
                 child: Wrap(
-                  spacing: 8,
+                  spacing: DesignSpacing.s8,
                   runSpacing: 6,
                   crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
@@ -155,28 +146,26 @@ class _PropertySetupHubBodyState extends State<_PropertySetupHubBody> {
                         horizontal: 10,
                         vertical: 5,
                       ),
-                      decoration: AppShapes.decoration(
-                        color: AppColors.brandRose.withValues(
-                          alpha: isDark ? 0.22 : 0.10,
-                        ),
-                        radius: 10,
+                      decoration: DesignRadii.decoration(
+                        color: c.brandContainer,
+                        radius: DesignRadii.chip,
+                        borderColor: c.brandBorder,
                       ),
                       child: Text(
                         widget.resolvedSubType.displayLabel,
-                        style: const TextStyle(
+                        style: t.caption.copyWith(
                           fontSize: 12.5,
                           fontWeight: FontWeight.w700,
-                          color: AppColors.brandRose,
+                          color: c.brandText,
                         ),
                       ),
                     ),
                     Text(
                       '$_floorCount Floors',
-                      style: TextStyle(
+                      style: t.labelCompact.copyWith(
                         fontSize: 13.5,
-                        fontWeight: FontWeight.w600,
-                        color: primaryText,
-                      ),
+                        color: c.textPrimary,
+                      ).tabular,
                     ),
                   ],
                 ),
@@ -197,7 +186,7 @@ class _PropertySetupHubBodyState extends State<_PropertySetupHubBody> {
             if (val != null) setState(() => _tabIndex = val);
           },
         ),
-        const SizedBox(height: 16),
+        const SizedBox(height: DesignSpacing.s16),
 
         Expanded(
           child: SingleChildScrollView(
@@ -208,32 +197,28 @@ class _PropertySetupHubBodyState extends State<_PropertySetupHubBody> {
                   if (widget.floorsLocked) ...[
                     Container(
                       key: const Key('setup_sheet_floors_locked_banner'),
-                      padding: const EdgeInsets.all(12),
-                      margin: const EdgeInsets.only(bottom: 12),
-                      decoration: AppShapes.decoration(
-                        color: AppColors.appleOrange.withValues(
-                          alpha: isDark ? 0.16 : 0.08,
-                        ),
-                        radius: 14,
-                        borderColor: AppColors.appleOrange.withValues(
-                          alpha: 0.35,
-                        ),
+                      padding: const EdgeInsets.all(DesignSpacing.s12),
+                      margin: const EdgeInsets.only(bottom: DesignSpacing.s12),
+                      decoration: DesignRadii.decoration(
+                        color: c.warning.background,
+                        radius: DesignRadii.tile,
+                        borderColor: c.warning.border,
                       ),
                       child: Row(
                         children: [
-                          const Icon(
+                          Icon(
                             CupertinoIcons.lock_fill,
                             size: 16,
-                            color: AppColors.appleOrange,
+                            color: c.warning.foreground,
                           ),
-                          const SizedBox(width: 8),
+                          const SizedBox(width: DesignSpacing.s8),
                           Expanded(
                             child: Text(
                               'Floors are locked while rooms exist on this property to preserve room-floor links.',
-                              style: TextStyle(
+                              style: t.caption.copyWith(
                                 fontSize: 12.5,
                                 fontWeight: FontWeight.w600,
-                                color: primaryText,
+                                color: c.textPrimary,
                               ),
                             ),
                           ),
@@ -241,95 +226,39 @@ class _PropertySetupHubBodyState extends State<_PropertySetupHubBody> {
                       ),
                     ),
                   ],
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 14,
-                      vertical: 12,
-                    ),
-                    decoration: AppShapes.decoration(
-                      color: surfaceCard,
-                      radius: 16,
-                      borderColor: borderCol,
-                    ),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Text(
-                          'Building Floors',
-                          style: TextStyle(
-                            fontSize: 15,
-                            fontWeight: FontWeight.w700,
-                            color: primaryText,
-                          ),
-                        ),
-                        Row(
-                          children: [
-                            CupertinoButton(
-                              padding: const EdgeInsets.all(6),
-                              onPressed: (!widget.floorsLocked && _floorCount > 1)
-                                  ? () => setState(() {
-                                      _floorCount--;
-                                      _floors = generateDefaultFloorLabels(
-                                        _floorCount,
-                                      );
-                                    })
-                                  : null,
-                              child: const Icon(
-                                CupertinoIcons.minus_circle,
-                              ),
-                            ),
-                            Text(
-                              '$_floorCount',
-                              style: TextStyle(
-                                fontSize: 18,
-                                fontWeight: FontWeight.w800,
-                                color: primaryText,
-                              ),
-                            ),
-                            CupertinoButton(
-                              padding: const EdgeInsets.all(6),
-                              onPressed:
-                                  (!widget.floorsLocked && _floorCount < 12)
-                                  ? () => setState(() {
-                                      _floorCount++;
-                                      _floors = generateDefaultFloorLabels(
-                                        _floorCount,
-                                      );
-                                    })
-                                  : null,
-                              child: const Icon(
-                                CupertinoIcons.plus_circle,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ],
-                    ),
+                  StepperField(
+                    label: 'Building Floors',
+                    value: _floorCount,
+                    min: 1,
+                    max: 12,
+                    enabled: !widget.floorsLocked,
+                    onChanged: widget.floorsLocked
+                        ? null
+                        : (next) => setState(() {
+                              _floorCount = next;
+                              _floors = generateDefaultFloorLabels(_floorCount);
+                            }),
                   ),
-                  const SizedBox(height: 12),
+                  const SizedBox(height: DesignSpacing.s12),
                   Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
+                    spacing: DesignSpacing.s8,
+                    runSpacing: DesignSpacing.s8,
                     children: _floors
                         .map(
                           (fl) => Container(
                             padding: const EdgeInsets.symmetric(
-                              horizontal: 12,
-                              vertical: 8,
+                              horizontal: DesignSpacing.s12,
+                              vertical: DesignSpacing.s8,
                             ),
-                            decoration: AppShapes.decoration(
-                              color: isDark
-                                  ? AppColors.darkElevatedSurface
-                                  : Colors.white,
-                              radius: 11,
-                              borderColor: borderCol,
+                            decoration: DesignRadii.decoration(
+                              color: c.surfaceElevated,
+                              radius: DesignRadii.chip,
+                              borderColor: c.divider,
                             ),
                             child: Text(
                               fl,
-                              style: TextStyle(
-                                fontSize: 13,
-                                fontWeight: FontWeight.w600,
-                                color: primaryText,
+                              style: t.labelCompact.copyWith(
+                                color: c.textPrimary,
                               ),
                             ),
                           ),
@@ -339,70 +268,66 @@ class _PropertySetupHubBodyState extends State<_PropertySetupHubBody> {
                 ] else if (_tabIndex == 1) ...[
                   if (_categories.isEmpty)
                     Padding(
-                      padding: const EdgeInsets.only(bottom: 8),
+                      padding: const EdgeInsets.only(bottom: DesignSpacing.s8),
                       child: Text(
                         'Add room categories (e.g., 2-Sharing AC, Deluxe Suite).',
-                        style: TextStyle(
-                          fontSize: 13,
-                          color: secondaryText,
-                        ),
+                        style: t.body.copyWith(color: c.textSecondary),
                       ),
                     )
                   else
-                  ..._categories.map(
-                    (c) => Padding(
-                      padding: const EdgeInsets.only(bottom: 8),
-                      child: IosG2Card(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 12,
-                          vertical: 11,
+                    ..._categories.map(
+                      (cat) => Padding(
+                        padding: const EdgeInsets.only(
+                          bottom: DesignSpacing.s8,
                         ),
-                        child: Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            Expanded(
-                              child: Text(
-                                c.name,
-                                style: TextStyle(
-                                  fontSize: 14,
-                                  fontWeight: FontWeight.w700,
-                                  color: primaryText,
+                        child: AppCard(
+                          radius: DesignRadii.tile,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: DesignSpacing.s12,
+                            vertical: DesignSpacing.s12,
+                          ),
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  cat.name,
+                                  style: t.bodyStrong.copyWith(
+                                    color: c.textPrimary,
+                                  ),
                                 ),
                               ),
-                            ),
-                            if (c.baseRateInr > 0)
-                              Text(
-                                '₹${c.baseRateInr.round()}',
-                                style: TextStyle(
-                                  fontSize: 12.5,
-                                  fontWeight: FontWeight.w600,
-                                  color: secondaryText,
+                              if (cat.baseRateInr > 0)
+                                AmountText(
+                                  amount: cat.baseRateInr,
+                                  size: AmountTextSize.caption,
+                                  color: c.textSecondary,
                                 ),
-                              ),
-                          ],
+                            ],
+                          ),
                         ),
                       ),
                     ),
-                  ),
-                  const SizedBox(height: 8),
-                  CupertinoTextField(
+                  const SizedBox(height: DesignSpacing.s8),
+                  // DS-01 + BUG-33: Canonical dark-mode-safe AppTextField with clear button
+                  AppTextField(
+                    key: const Key('setup_sheet_category_name_field'),
                     controller: _nameCtrl,
-                    placeholder: 'Category Name (e.g., 2-Sharing AC)',
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 12,
-                    ),
-                    style: TextStyle(color: primaryText, fontSize: 14),
+                    label: 'Category Name',
+                    hintText: 'e.g., 2-Sharing AC',
+                    prefixIcon: CupertinoIcons.tag,
+                    showClearButton: true,
+                    maxLength: 60,
                   ),
-                  const SizedBox(height: 8),
+                  const SizedBox(height: DesignSpacing.s8),
                   Text(
                     'Tariff, AC, and bed count are configured per room when adding rooms.',
-                    style: TextStyle(fontSize: 12, color: secondaryText),
+                    style: t.caption.copyWith(color: c.textSecondary),
                   ),
-                  const SizedBox(height: 14),
-                  IosG2Button(
+                  const SizedBox(height: DesignSpacing.s16),
+                  AppButton(
                     label: '+ Save Room Category',
-                    height: 46,
+                    expand: true,
                     isLoading: _isSavingCategory,
                     onPressed: _isSavingCategory
                         ? null
@@ -434,21 +359,21 @@ class _PropertySetupHubBodyState extends State<_PropertySetupHubBody> {
                           },
                   ),
                 ] else ...[
-                  IosG2Button(
+                  AppButton(
                     label: 'Add Room / Bed Inventory',
                     leadingIcon: CupertinoIcons.bed_double_fill,
-                    height: 48,
+                    expand: true,
                     onPressed: () {
                       Navigator.of(context).pop();
                       widget.onOpenRooms();
                     },
                   ),
-                  const SizedBox(height: 12),
-                  IosG2Button(
+                  const SizedBox(height: DesignSpacing.s12),
+                  AppButton(
                     label: 'Manage Staff Team',
-                    variant: IosG2ButtonVariant.secondary,
+                    variant: AppButtonVariant.secondary,
                     leadingIcon: CupertinoIcons.person_2_fill,
-                    height: 48,
+                    expand: true,
                     onPressed: () {
                       Navigator.of(context).pop();
                       widget.onOpenStaff();
@@ -462,9 +387,9 @@ class _PropertySetupHubBodyState extends State<_PropertySetupHubBody> {
 
         if (_tabIndex == 0 && !widget.floorsLocked) ...[
           const SizedBox(height: 14),
-          IosG2Button(
+          AppButton(
             label: 'Save $_floorCount Floors',
-            height: 48,
+            expand: true,
             onPressed: () {
               widget.onFloorsSaved?.call(List<String>.from(_floors));
               Navigator.of(context).pop();

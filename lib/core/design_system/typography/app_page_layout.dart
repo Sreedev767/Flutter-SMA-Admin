@@ -2,6 +2,7 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 
 import '../../adaptive/domain/entities/property_feature_config.dart';
+import '../../design/design.dart';
 import '../foundation/colors/app_colors.dart';
 import '../foundation/shapes/app_shapes.dart';
 
@@ -111,16 +112,18 @@ class Property3DThumb extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final borderColor = isSelected
-        ? AppColors.brandRose
-        : (isDark ? AppColors.darkBorder : const Color(0xFFEBEBF0));
+    final c = context.designColors;
+    final backgroundColor = isSelected ? c.brandContainer : c.surfaceSecondary;
+    final borderColor = isSelected ? c.brandPrimary : c.divider;
+    final dpr = MediaQuery.devicePixelRatioOf(context).clamp(1.0, 3.0);
+    final cacheExtent = (size * dpr).round().clamp(32, 360);
 
     return Container(
       width: size,
       height: size,
+      padding: EdgeInsets.all(size * 0.08),
       decoration: AppShapes.decoration(
-        color: Colors.white,
+        color: backgroundColor,
         radius: radius,
         borderColor: borderColor,
         borderWidth: isSelected ? 1.5 : 1,
@@ -128,17 +131,15 @@ class Property3DThumb extends StatelessWidget {
       clipBehavior: Clip.antiAlias,
       child: Image.asset(
         assetPath,
-        width: size,
-        height: size,
-        fit: BoxFit.cover,
+        fit: BoxFit.contain,
+        cacheHeight: cacheExtent,
+        gaplessPlayback: true,
         filterQuality: FilterQuality.medium,
         errorBuilder: (context, error, stackTrace) => Center(
           child: Icon(
             fallbackIcon,
             size: size * 0.42,
-            color: isSelected
-                ? AppColors.brandRose
-                : AppColors.lightTextSecondary,
+            color: isSelected ? c.brandPrimary : c.textSecondary,
           ),
         ),
       ),

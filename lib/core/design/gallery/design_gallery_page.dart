@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../../theme/app_theme.dart';
 import '../design.dart';
+import 'isometric_cutout_preview_page.dart';
 
 /// Preview theme mode inside the debug-only [DesignGalleryPage].
 enum DesignGalleryThemeMode { light, dark, sideBySide }
@@ -294,6 +295,18 @@ class _GalleryControlBar extends StatelessWidget {
                 size: AppButtonSize.compact,
                 onPressed: () =>
                     onTextScaleChanged(textScale == 1.0 ? 1.3 : 1.0),
+              ),
+              AppButton(
+                key: const Key('gallery_open_cutouts_preview'),
+                label: 'Isometric Cut-Outs',
+                variant: AppButtonVariant.secondary,
+                size: AppButtonSize.compact,
+                leadingIcon: CupertinoIcons.photo_on_rectangle,
+                onPressed: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => const IsometricCutoutPreviewPage(),
+                  ),
+                ),
               ),
             ],
           ),

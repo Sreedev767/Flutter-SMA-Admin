@@ -4,7 +4,9 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
-import '../../../../../core/design_system/design_system.dart';
+import '../../../../../core/design/design.dart';
+import '../../../../../core/design_system/design_system.dart'
+    show IosPremiumLockBanner;
 import '../../../../../core/security/permissions/permission_gate.dart';
 import '../../../../../core/utils/currency_formatter.dart';
 import '../../../domain/entities/dashboard_section_result.dart';
@@ -30,22 +32,15 @@ class SecondaryAnalyticsSection extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final primaryText = isDark
-        ? AppColors.darkTextPrimary
-        : AppColors.lightTextPrimary;
+    final c = context.designColors;
+    final t = context.designText;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
           'Performance Analytics',
-          style: TextStyle(
-            fontSize: 18,
-            fontWeight: FontWeight.w700,
-            letterSpacing: -0.4,
-            color: primaryText,
-          ),
+          style: t.title.copyWith(color: c.textPrimary),
         ),
         const SizedBox(height: 10),
         PermissionGate(
@@ -131,24 +126,15 @@ class _RevenueTrendsChartCardState extends State<_RevenueTrendsChartCard> {
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final primaryText = isDark
-        ? AppColors.darkTextPrimary
-        : AppColors.lightTextPrimary;
-    final secondaryText = isDark
-        ? AppColors.darkTextSecondary
-        : AppColors.lightTextSecondary;
-    final gridColor = isDark
-        ? AppColors.darkSeparator
-        : AppColors.lightGroupedSeparator;
-
+    final c = context.designColors;
+    final t = context.designText;
     final points = widget.points;
     final totalPeriodRevenue = points.fold<double>(
       0.0,
       (sum, p) => sum + p.revenue,
     );
 
-    return IosG2Card(
+    return AppCard(
       padding: const EdgeInsets.all(18),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -159,15 +145,13 @@ class _RevenueTrendsChartCardState extends State<_RevenueTrendsChartCard> {
                 width: 34,
                 height: 34,
                 decoration: BoxDecoration(
-                  color: AppColors.brandRose.withValues(
-                    alpha: isDark ? 0.20 : 0.12,
-                  ),
+                  color: c.brandContainer,
                   shape: BoxShape.circle,
                 ),
-                child: const Icon(
+                child: Icon(
                   CupertinoIcons.graph_circle_fill,
                   size: 18,
-                  color: AppColors.brandRose,
+                  color: c.brandPrimary,
                 ),
               ),
               const SizedBox(width: 10),
@@ -177,18 +161,17 @@ class _RevenueTrendsChartCardState extends State<_RevenueTrendsChartCard> {
                   children: [
                     Text(
                       'Revenue Trends',
-                      style: TextStyle(
+                      style: t.titleSmall.copyWith(
                         fontSize: 15.5,
                         fontWeight: FontWeight.w700,
-                        letterSpacing: -0.25,
-                        color: primaryText,
+                        color: c.textPrimary,
                       ),
                     ),
                     Text(
                       points.isNotEmpty
                           ? 'Touch & scrub chart for period breakdown'
                           : 'Live revenue analytics',
-                      style: TextStyle(fontSize: 12, color: secondaryText),
+                      style: t.caption.copyWith(color: c.textSecondary),
                     ),
                   ],
                 ),
@@ -196,11 +179,10 @@ class _RevenueTrendsChartCardState extends State<_RevenueTrendsChartCard> {
               if (points.isNotEmpty)
                 Text(
                   CurrencyFormatter.compact(totalPeriodRevenue),
-                  style: TextStyle(
+                  style: t.moneyBody.copyWith(
                     fontSize: 16,
                     fontWeight: FontWeight.w800,
-                    letterSpacing: -0.3,
-                    color: primaryText,
+                    color: c.textPrimary,
                   ),
                 ),
             ],
@@ -209,29 +191,28 @@ class _RevenueTrendsChartCardState extends State<_RevenueTrendsChartCard> {
           if (points.isEmpty)
             Container(
               height: 130,
+              padding: const EdgeInsets.symmetric(
+                horizontal: DesignSpacing.s16,
+              ),
               alignment: Alignment.center,
-              decoration: AppShapes.decoration(
-                color: isDark
-                    ? AppColors.darkElevatedSurface
-                    : AppColors.lightSecondarySurface,
-                radius: 14,
+              decoration: DesignRadii.decoration(
+                color: c.surfaceSecondary,
+                radius: DesignRadii.tile,
               ),
               child: Text(
                 widget.errorMessage ??
                     'No revenue trend data available for this property yet.',
                 textAlign: TextAlign.center,
-                style: TextStyle(fontSize: 13, color: secondaryText),
+                style: t.caption.copyWith(
+                  fontSize: 13,
+                  color: c.textSecondary,
+                ),
               ),
             )
           else
             SizedBox(
               height: 185,
-              child: _buildLineChart(
-                points: points,
-                isDark: isDark,
-                secondaryText: secondaryText,
-                gridColor: gridColor,
-              ),
+              child: _buildLineChart(points: points, c: c, t: t),
             ),
         ],
       ),
@@ -240,9 +221,8 @@ class _RevenueTrendsChartCardState extends State<_RevenueTrendsChartCard> {
 
   Widget _buildLineChart({
     required List<RevenueTrendPointDto> points,
-    required bool isDark,
-    required Color secondaryText,
-    required Color gridColor,
+    required DesignColorTokens c,
+    required DesignTypography t,
   }) {
     final spots = <FlSpot>[
       for (int i = 0; i < points.length; i++)
@@ -266,7 +246,7 @@ class _RevenueTrendsChartCardState extends State<_RevenueTrendsChartCard> {
           drawVerticalLine: false,
           horizontalInterval: maxY / 3,
           getDrawingHorizontalLine: (_) =>
-              FlLine(color: gridColor, strokeWidth: 0.7),
+              FlLine(color: c.divider, strokeWidth: 0.7),
         ),
         borderData: FlBorderData(show: false),
         titlesData: FlTitlesData(
@@ -285,7 +265,10 @@ class _RevenueTrendsChartCardState extends State<_RevenueTrendsChartCard> {
                 if (value == 0) return const SizedBox.shrink();
                 return Text(
                   CurrencyFormatter.compact(value),
-                  style: TextStyle(fontSize: 10, color: secondaryText),
+                  style: t.caption.copyWith(
+                    fontSize: 10,
+                    color: c.textSecondary,
+                  ).tabular,
                 );
               },
             ),
@@ -305,10 +288,10 @@ class _RevenueTrendsChartCardState extends State<_RevenueTrendsChartCard> {
                   padding: const EdgeInsets.only(top: 6),
                   child: Text(
                     label.length > 5 ? label.substring(0, 5) : label,
-                    style: TextStyle(
+                    style: t.caption.copyWith(
                       fontSize: 10.5,
                       fontWeight: FontWeight.w600,
-                      color: secondaryText,
+                      color: c.textSecondary,
                     ),
                   ),
                 );
@@ -329,8 +312,8 @@ class _RevenueTrendsChartCardState extends State<_RevenueTrendsChartCard> {
           },
           touchTooltipData: LineTouchTooltipData(
             getTooltipColor: (_) =>
-                isDark ? AppColors.darkElevatedSurface : AppColors.lightTextPrimary,
-            tooltipBorderRadius: BorderRadius.circular(12),
+                c.isDark ? c.surfaceElevated : c.surfaceInverse,
+            tooltipBorderRadius: DesignRadii.chipBorderRadius,
             getTooltipItems: (touchedSpots) {
               return touchedSpots.map((spot) {
                 final idx = spot.spotIndex;
@@ -340,11 +323,10 @@ class _RevenueTrendsChartCardState extends State<_RevenueTrendsChartCard> {
                 final header = pt?.label ?? '';
                 return LineTooltipItem(
                   '$header\n${CurrencyFormatter.compact(spot.y)}',
-                  const TextStyle(
-                    color: Colors.white,
-                    fontSize: 12,
+                  t.caption.copyWith(
+                    color: c.isDark ? c.textPrimary : c.textInverse,
                     fontWeight: FontWeight.w700,
-                  ),
+                  ).tabular,
                 );
               }).toList();
             },
@@ -355,18 +337,16 @@ class _RevenueTrendsChartCardState extends State<_RevenueTrendsChartCard> {
             spots: spots,
             isCurved: true,
             curveSmoothness: 0.32,
-            color: AppColors.brandRose,
+            color: c.brandPrimary,
             barWidth: 2.8,
             isStrokeCapRound: true,
             dotData: FlDotData(
               show: points.length <= 8,
               getDotPainter: (spot, pct, bar, index) => FlDotCirclePainter(
                 radius: 3.5,
-                color: AppColors.brandRose,
+                color: c.brandPrimary,
                 strokeWidth: 2,
-                strokeColor: isDark
-                    ? AppColors.darkSurface
-                    : AppColors.lightSurface,
+                strokeColor: c.surface,
               ),
             ),
             belowBarData: BarAreaData(
@@ -375,8 +355,8 @@ class _RevenueTrendsChartCardState extends State<_RevenueTrendsChartCard> {
                 begin: Alignment.topCenter,
                 end: Alignment.bottomCenter,
                 colors: [
-                  AppColors.brandRose.withValues(alpha: isDark ? 0.30 : 0.22),
-                  AppColors.brandRose.withValues(alpha: 0.0),
+                  c.brandPrimary.withValues(alpha: c.isDark ? 0.30 : 0.22),
+                  c.brandPrimary.withValues(alpha: 0.0),
                 ],
               ),
             ),
@@ -394,18 +374,10 @@ class _OccupancyBreakdownCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final primaryText = isDark
-        ? AppColors.darkTextPrimary
-        : AppColors.lightTextPrimary;
-    final secondaryText = isDark
-        ? AppColors.darkTextSecondary
-        : AppColors.lightTextSecondary;
-    final trackColor = isDark
-        ? AppColors.darkElevatedSurface
-        : AppColors.lightBackground;
+    final c = context.designColors;
+    final t = context.designText;
 
-    return IosG2Card(
+    return AppCard(
       padding: const EdgeInsets.all(18),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -415,28 +387,26 @@ class _OccupancyBreakdownCard extends StatelessWidget {
             children: [
               Text(
                 'Occupancy Breakdown',
-                style: TextStyle(
+                style: t.titleSmall.copyWith(
                   fontSize: 15.5,
                   fontWeight: FontWeight.w700,
-                  letterSpacing: -0.25,
-                  color: primaryText,
+                  color: c.textPrimary,
                 ),
               ),
               Text(
                 '${analytics.overallOccupancyRate.toStringAsFixed(1)}%',
-                style: const TextStyle(
-                  fontSize: 15,
+                style: t.moneyBody.copyWith(
                   fontWeight: FontWeight.w800,
-                  color: AppColors.brandRose,
+                  color: c.brandText,
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: DesignSpacing.s12),
           if (analytics.roomTypeBreakdown.isEmpty)
             Text(
               '${analytics.occupiedBeds} occupied · ${analytics.vacantBeds} vacant · ${analytics.maintenanceBeds} maintenance',
-              style: TextStyle(fontSize: 13, color: secondaryText),
+              style: t.caption.copyWith(fontSize: 13, color: c.textSecondary),
             )
           else
             ...analytics.roomTypeBreakdown.take(5).map((item) {
@@ -449,33 +419,35 @@ class _OccupancyBreakdownCard extends StatelessWidget {
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        Text(
-                          item.label,
-                          style: TextStyle(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w600,
-                            color: primaryText,
+                        Expanded(
+                          child: Text(
+                            item.label,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: t.labelCompact.copyWith(
+                              color: c.textPrimary,
+                            ),
                           ),
                         ),
+                        const SizedBox(width: DesignSpacing.s8),
                         Text(
                           '${item.occupied}/${item.total} (${item.occupancyPercent.round()}%)',
-                          style: TextStyle(
-                            fontSize: 12,
+                          style: t.caption.copyWith(
                             fontWeight: FontWeight.w600,
-                            color: secondaryText,
-                          ),
+                            color: c.textSecondary,
+                          ).tabular,
                         ),
                       ],
                     ),
                     const SizedBox(height: 6),
                     ClipRRect(
-                      borderRadius: BorderRadius.circular(4),
+                      borderRadius: BorderRadius.circular(DesignSpacing.s4),
                       child: LinearProgressIndicator(
                         value: ratio,
                         minHeight: 6,
-                        backgroundColor: trackColor,
-                        valueColor: const AlwaysStoppedAnimation<Color>(
-                          AppColors.brandRose,
+                        backgroundColor: c.surfaceSecondary,
+                        valueColor: AlwaysStoppedAnimation<Color>(
+                          c.brandPrimary,
                         ),
                       ),
                     ),
@@ -496,26 +468,23 @@ class _GuestAnalyticsCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final primaryText = isDark
-        ? AppColors.darkTextPrimary
-        : AppColors.lightTextPrimary;
+    final c = context.designColors;
+    final t = context.designText;
 
-    return IosG2Card(
+    return AppCard(
       padding: const EdgeInsets.all(18),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
             'Guest Insights',
-            style: TextStyle(
+            style: t.titleSmall.copyWith(
               fontSize: 15.5,
               fontWeight: FontWeight.w700,
-              letterSpacing: -0.25,
-              color: primaryText,
+              color: c.textPrimary,
             ),
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: DesignSpacing.s12),
           Row(
             children: [
               Expanded(
@@ -558,19 +527,17 @@ class _InsightStat extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final c = context.designColors;
+    final t = context.designText;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
           value,
-          style: TextStyle(
+          style: t.moneyTitle.copyWith(
             fontSize: 18,
             fontWeight: FontWeight.w800,
-            letterSpacing: -0.4,
-            color: isDark
-                ? AppColors.darkTextPrimary
-                : AppColors.lightTextPrimary,
+            color: c.textPrimary,
           ),
         ),
         const SizedBox(height: 2),
@@ -578,13 +545,7 @@ class _InsightStat extends StatelessWidget {
           label,
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
-          style: TextStyle(
-            fontSize: 11,
-            fontWeight: FontWeight.w500,
-            color: isDark
-                ? AppColors.darkTextSecondary
-                : AppColors.lightTextSecondary,
-          ),
+          style: t.caption.copyWith(fontSize: 11, color: c.textSecondary),
         ),
       ],
     );
