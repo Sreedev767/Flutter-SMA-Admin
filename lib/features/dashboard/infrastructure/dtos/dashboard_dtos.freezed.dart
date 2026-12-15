@@ -15,7 +15,7 @@ T _$identity<T>(T value) => value;
 /// @nodoc
 mixin _$DashboardOverviewDto {
 
- int get totalBeds; int get occupiedBeds; int get vacantBeds; int get noticeBeds; double get occupancyPercentage; int get totalRooms; int get activeBookings; int get activeGuests; double get todayRevenue; double get monthlyRevenue; double get pendingDues; double get totalExpenses; int get todayCheckIns; int get todayCheckOuts; int get pendingTasks;
+ int get totalBeds; int get occupiedBeds; int get vacantBeds; int get noticeBeds; double get occupancyPercentage; int get totalRooms; int get totalFloors; int get activeBookings; int get activeGuests; double get todayRevenue; double get monthlyRevenue; double get pendingDues; double get totalExpenses; int get todayCheckIns; int get todayCheckOuts; int get pendingTasks;
 /// Create a copy of DashboardOverviewDto
 /// with the given fields replaced by the non-null parameter values.
 @JsonKey(includeFromJson: false, includeToJson: false)
@@ -28,16 +28,16 @@ $DashboardOverviewDtoCopyWith<DashboardOverviewDto> get copyWith => _$DashboardO
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is DashboardOverviewDto&&(identical(other.totalBeds, totalBeds) || other.totalBeds == totalBeds)&&(identical(other.occupiedBeds, occupiedBeds) || other.occupiedBeds == occupiedBeds)&&(identical(other.vacantBeds, vacantBeds) || other.vacantBeds == vacantBeds)&&(identical(other.noticeBeds, noticeBeds) || other.noticeBeds == noticeBeds)&&(identical(other.occupancyPercentage, occupancyPercentage) || other.occupancyPercentage == occupancyPercentage)&&(identical(other.totalRooms, totalRooms) || other.totalRooms == totalRooms)&&(identical(other.activeBookings, activeBookings) || other.activeBookings == activeBookings)&&(identical(other.activeGuests, activeGuests) || other.activeGuests == activeGuests)&&(identical(other.todayRevenue, todayRevenue) || other.todayRevenue == todayRevenue)&&(identical(other.monthlyRevenue, monthlyRevenue) || other.monthlyRevenue == monthlyRevenue)&&(identical(other.pendingDues, pendingDues) || other.pendingDues == pendingDues)&&(identical(other.totalExpenses, totalExpenses) || other.totalExpenses == totalExpenses)&&(identical(other.todayCheckIns, todayCheckIns) || other.todayCheckIns == todayCheckIns)&&(identical(other.todayCheckOuts, todayCheckOuts) || other.todayCheckOuts == todayCheckOuts)&&(identical(other.pendingTasks, pendingTasks) || other.pendingTasks == pendingTasks));
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is DashboardOverviewDto&&(identical(other.totalBeds, totalBeds) || other.totalBeds == totalBeds)&&(identical(other.occupiedBeds, occupiedBeds) || other.occupiedBeds == occupiedBeds)&&(identical(other.vacantBeds, vacantBeds) || other.vacantBeds == vacantBeds)&&(identical(other.noticeBeds, noticeBeds) || other.noticeBeds == noticeBeds)&&(identical(other.occupancyPercentage, occupancyPercentage) || other.occupancyPercentage == occupancyPercentage)&&(identical(other.totalRooms, totalRooms) || other.totalRooms == totalRooms)&&(identical(other.totalFloors, totalFloors) || other.totalFloors == totalFloors)&&(identical(other.activeBookings, activeBookings) || other.activeBookings == activeBookings)&&(identical(other.activeGuests, activeGuests) || other.activeGuests == activeGuests)&&(identical(other.todayRevenue, todayRevenue) || other.todayRevenue == todayRevenue)&&(identical(other.monthlyRevenue, monthlyRevenue) || other.monthlyRevenue == monthlyRevenue)&&(identical(other.pendingDues, pendingDues) || other.pendingDues == pendingDues)&&(identical(other.totalExpenses, totalExpenses) || other.totalExpenses == totalExpenses)&&(identical(other.todayCheckIns, todayCheckIns) || other.todayCheckIns == todayCheckIns)&&(identical(other.todayCheckOuts, todayCheckOuts) || other.todayCheckOuts == todayCheckOuts)&&(identical(other.pendingTasks, pendingTasks) || other.pendingTasks == pendingTasks));
 }
 
 @JsonKey(includeFromJson: false, includeToJson: false)
 @override
-int get hashCode => Object.hash(runtimeType,totalBeds,occupiedBeds,vacantBeds,noticeBeds,occupancyPercentage,totalRooms,activeBookings,activeGuests,todayRevenue,monthlyRevenue,pendingDues,totalExpenses,todayCheckIns,todayCheckOuts,pendingTasks);
+int get hashCode => Object.hash(runtimeType,totalBeds,occupiedBeds,vacantBeds,noticeBeds,occupancyPercentage,totalRooms,totalFloors,activeBookings,activeGuests,todayRevenue,monthlyRevenue,pendingDues,totalExpenses,todayCheckIns,todayCheckOuts,pendingTasks);
 
 @override
 String toString() {
-  return 'DashboardOverviewDto(totalBeds: $totalBeds, occupiedBeds: $occupiedBeds, vacantBeds: $vacantBeds, noticeBeds: $noticeBeds, occupancyPercentage: $occupancyPercentage, totalRooms: $totalRooms, activeBookings: $activeBookings, activeGuests: $activeGuests, todayRevenue: $todayRevenue, monthlyRevenue: $monthlyRevenue, pendingDues: $pendingDues, totalExpenses: $totalExpenses, todayCheckIns: $todayCheckIns, todayCheckOuts: $todayCheckOuts, pendingTasks: $pendingTasks)';
+  return 'DashboardOverviewDto(totalBeds: $totalBeds, occupiedBeds: $occupiedBeds, vacantBeds: $vacantBeds, noticeBeds: $noticeBeds, occupancyPercentage: $occupancyPercentage, totalRooms: $totalRooms, totalFloors: $totalFloors, activeBookings: $activeBookings, activeGuests: $activeGuests, todayRevenue: $todayRevenue, monthlyRevenue: $monthlyRevenue, pendingDues: $pendingDues, totalExpenses: $totalExpenses, todayCheckIns: $todayCheckIns, todayCheckOuts: $todayCheckOuts, pendingTasks: $pendingTasks)';
 }
 
 
@@ -48,7 +48,7 @@ abstract mixin class $DashboardOverviewDtoCopyWith<$Res>  {
   factory $DashboardOverviewDtoCopyWith(DashboardOverviewDto value, $Res Function(DashboardOverviewDto) _then) = _$DashboardOverviewDtoCopyWithImpl;
 @useResult
 $Res call({
- int totalBeds, int occupiedBeds, int vacantBeds, int noticeBeds, double occupancyPercentage, int totalRooms, int activeBookings, int activeGuests, double todayRevenue, double monthlyRevenue, double pendingDues, double totalExpenses, int todayCheckIns, int todayCheckOuts, int pendingTasks
+ int totalBeds, int occupiedBeds, int vacantBeds, int noticeBeds, double occupancyPercentage, int totalRooms, int totalFloors, int activeBookings, int activeGuests, double todayRevenue, double monthlyRevenue, double pendingDues, double totalExpenses, int todayCheckIns, int todayCheckOuts, int pendingTasks
 });
 
 
@@ -65,7 +65,7 @@ class _$DashboardOverviewDtoCopyWithImpl<$Res>
 
 /// Create a copy of DashboardOverviewDto
 /// with the given fields replaced by the non-null parameter values.
-@pragma('vm:prefer-inline') @override $Res call({Object? totalBeds = null,Object? occupiedBeds = null,Object? vacantBeds = null,Object? noticeBeds = null,Object? occupancyPercentage = null,Object? totalRooms = null,Object? activeBookings = null,Object? activeGuests = null,Object? todayRevenue = null,Object? monthlyRevenue = null,Object? pendingDues = null,Object? totalExpenses = null,Object? todayCheckIns = null,Object? todayCheckOuts = null,Object? pendingTasks = null,}) {
+@pragma('vm:prefer-inline') @override $Res call({Object? totalBeds = null,Object? occupiedBeds = null,Object? vacantBeds = null,Object? noticeBeds = null,Object? occupancyPercentage = null,Object? totalRooms = null,Object? totalFloors = null,Object? activeBookings = null,Object? activeGuests = null,Object? todayRevenue = null,Object? monthlyRevenue = null,Object? pendingDues = null,Object? totalExpenses = null,Object? todayCheckIns = null,Object? todayCheckOuts = null,Object? pendingTasks = null,}) {
   return _then(_self.copyWith(
 totalBeds: null == totalBeds ? _self.totalBeds : totalBeds // ignore: cast_nullable_to_non_nullable
 as int,occupiedBeds: null == occupiedBeds ? _self.occupiedBeds : occupiedBeds // ignore: cast_nullable_to_non_nullable
@@ -73,6 +73,7 @@ as int,vacantBeds: null == vacantBeds ? _self.vacantBeds : vacantBeds // ignore:
 as int,noticeBeds: null == noticeBeds ? _self.noticeBeds : noticeBeds // ignore: cast_nullable_to_non_nullable
 as int,occupancyPercentage: null == occupancyPercentage ? _self.occupancyPercentage : occupancyPercentage // ignore: cast_nullable_to_non_nullable
 as double,totalRooms: null == totalRooms ? _self.totalRooms : totalRooms // ignore: cast_nullable_to_non_nullable
+as int,totalFloors: null == totalFloors ? _self.totalFloors : totalFloors // ignore: cast_nullable_to_non_nullable
 as int,activeBookings: null == activeBookings ? _self.activeBookings : activeBookings // ignore: cast_nullable_to_non_nullable
 as int,activeGuests: null == activeGuests ? _self.activeGuests : activeGuests // ignore: cast_nullable_to_non_nullable
 as int,todayRevenue: null == todayRevenue ? _self.todayRevenue : todayRevenue // ignore: cast_nullable_to_non_nullable
@@ -167,10 +168,10 @@ return $default(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( int totalBeds,  int occupiedBeds,  int vacantBeds,  int noticeBeds,  double occupancyPercentage,  int totalRooms,  int activeBookings,  int activeGuests,  double todayRevenue,  double monthlyRevenue,  double pendingDues,  double totalExpenses,  int todayCheckIns,  int todayCheckOuts,  int pendingTasks)?  $default,{required TResult orElse(),}) {final _that = this;
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( int totalBeds,  int occupiedBeds,  int vacantBeds,  int noticeBeds,  double occupancyPercentage,  int totalRooms,  int totalFloors,  int activeBookings,  int activeGuests,  double todayRevenue,  double monthlyRevenue,  double pendingDues,  double totalExpenses,  int todayCheckIns,  int todayCheckOuts,  int pendingTasks)?  $default,{required TResult orElse(),}) {final _that = this;
 switch (_that) {
 case _DashboardOverviewDto() when $default != null:
-return $default(_that.totalBeds,_that.occupiedBeds,_that.vacantBeds,_that.noticeBeds,_that.occupancyPercentage,_that.totalRooms,_that.activeBookings,_that.activeGuests,_that.todayRevenue,_that.monthlyRevenue,_that.pendingDues,_that.totalExpenses,_that.todayCheckIns,_that.todayCheckOuts,_that.pendingTasks);case _:
+return $default(_that.totalBeds,_that.occupiedBeds,_that.vacantBeds,_that.noticeBeds,_that.occupancyPercentage,_that.totalRooms,_that.totalFloors,_that.activeBookings,_that.activeGuests,_that.todayRevenue,_that.monthlyRevenue,_that.pendingDues,_that.totalExpenses,_that.todayCheckIns,_that.todayCheckOuts,_that.pendingTasks);case _:
   return orElse();
 
 }
@@ -188,10 +189,10 @@ return $default(_that.totalBeds,_that.occupiedBeds,_that.vacantBeds,_that.notice
 /// }
 /// ```
 
-@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( int totalBeds,  int occupiedBeds,  int vacantBeds,  int noticeBeds,  double occupancyPercentage,  int totalRooms,  int activeBookings,  int activeGuests,  double todayRevenue,  double monthlyRevenue,  double pendingDues,  double totalExpenses,  int todayCheckIns,  int todayCheckOuts,  int pendingTasks)  $default,) {final _that = this;
+@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( int totalBeds,  int occupiedBeds,  int vacantBeds,  int noticeBeds,  double occupancyPercentage,  int totalRooms,  int totalFloors,  int activeBookings,  int activeGuests,  double todayRevenue,  double monthlyRevenue,  double pendingDues,  double totalExpenses,  int todayCheckIns,  int todayCheckOuts,  int pendingTasks)  $default,) {final _that = this;
 switch (_that) {
 case _DashboardOverviewDto():
-return $default(_that.totalBeds,_that.occupiedBeds,_that.vacantBeds,_that.noticeBeds,_that.occupancyPercentage,_that.totalRooms,_that.activeBookings,_that.activeGuests,_that.todayRevenue,_that.monthlyRevenue,_that.pendingDues,_that.totalExpenses,_that.todayCheckIns,_that.todayCheckOuts,_that.pendingTasks);case _:
+return $default(_that.totalBeds,_that.occupiedBeds,_that.vacantBeds,_that.noticeBeds,_that.occupancyPercentage,_that.totalRooms,_that.totalFloors,_that.activeBookings,_that.activeGuests,_that.todayRevenue,_that.monthlyRevenue,_that.pendingDues,_that.totalExpenses,_that.todayCheckIns,_that.todayCheckOuts,_that.pendingTasks);case _:
   throw StateError('Unexpected subclass');
 
 }
@@ -208,10 +209,10 @@ return $default(_that.totalBeds,_that.occupiedBeds,_that.vacantBeds,_that.notice
 /// }
 /// ```
 
-@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( int totalBeds,  int occupiedBeds,  int vacantBeds,  int noticeBeds,  double occupancyPercentage,  int totalRooms,  int activeBookings,  int activeGuests,  double todayRevenue,  double monthlyRevenue,  double pendingDues,  double totalExpenses,  int todayCheckIns,  int todayCheckOuts,  int pendingTasks)?  $default,) {final _that = this;
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( int totalBeds,  int occupiedBeds,  int vacantBeds,  int noticeBeds,  double occupancyPercentage,  int totalRooms,  int totalFloors,  int activeBookings,  int activeGuests,  double todayRevenue,  double monthlyRevenue,  double pendingDues,  double totalExpenses,  int todayCheckIns,  int todayCheckOuts,  int pendingTasks)?  $default,) {final _that = this;
 switch (_that) {
 case _DashboardOverviewDto() when $default != null:
-return $default(_that.totalBeds,_that.occupiedBeds,_that.vacantBeds,_that.noticeBeds,_that.occupancyPercentage,_that.totalRooms,_that.activeBookings,_that.activeGuests,_that.todayRevenue,_that.monthlyRevenue,_that.pendingDues,_that.totalExpenses,_that.todayCheckIns,_that.todayCheckOuts,_that.pendingTasks);case _:
+return $default(_that.totalBeds,_that.occupiedBeds,_that.vacantBeds,_that.noticeBeds,_that.occupancyPercentage,_that.totalRooms,_that.totalFloors,_that.activeBookings,_that.activeGuests,_that.todayRevenue,_that.monthlyRevenue,_that.pendingDues,_that.totalExpenses,_that.todayCheckIns,_that.todayCheckOuts,_that.pendingTasks);case _:
   return null;
 
 }
@@ -223,7 +224,7 @@ return $default(_that.totalBeds,_that.occupiedBeds,_that.vacantBeds,_that.notice
 @JsonSerializable()
 
 class _DashboardOverviewDto extends DashboardOverviewDto {
-  const _DashboardOverviewDto({this.totalBeds = 0, this.occupiedBeds = 0, this.vacantBeds = 0, this.noticeBeds = 0, this.occupancyPercentage = 0.0, this.totalRooms = 0, this.activeBookings = 0, this.activeGuests = 0, this.todayRevenue = 0.0, this.monthlyRevenue = 0.0, this.pendingDues = 0.0, this.totalExpenses = 0.0, this.todayCheckIns = 0, this.todayCheckOuts = 0, this.pendingTasks = 0}): super._();
+  const _DashboardOverviewDto({this.totalBeds = 0, this.occupiedBeds = 0, this.vacantBeds = 0, this.noticeBeds = 0, this.occupancyPercentage = 0.0, this.totalRooms = 0, this.totalFloors = 0, this.activeBookings = 0, this.activeGuests = 0, this.todayRevenue = 0.0, this.monthlyRevenue = 0.0, this.pendingDues = 0.0, this.totalExpenses = 0.0, this.todayCheckIns = 0, this.todayCheckOuts = 0, this.pendingTasks = 0}): super._();
   factory _DashboardOverviewDto.fromJson(Map<String, dynamic> json) => _$DashboardOverviewDtoFromJson(json);
 
 @override@JsonKey() final  int totalBeds;
@@ -232,6 +233,7 @@ class _DashboardOverviewDto extends DashboardOverviewDto {
 @override@JsonKey() final  int noticeBeds;
 @override@JsonKey() final  double occupancyPercentage;
 @override@JsonKey() final  int totalRooms;
+@override@JsonKey() final  int totalFloors;
 @override@JsonKey() final  int activeBookings;
 @override@JsonKey() final  int activeGuests;
 @override@JsonKey() final  double todayRevenue;
@@ -255,16 +257,16 @@ Map<String, dynamic> toJson() {
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is _DashboardOverviewDto&&(identical(other.totalBeds, totalBeds) || other.totalBeds == totalBeds)&&(identical(other.occupiedBeds, occupiedBeds) || other.occupiedBeds == occupiedBeds)&&(identical(other.vacantBeds, vacantBeds) || other.vacantBeds == vacantBeds)&&(identical(other.noticeBeds, noticeBeds) || other.noticeBeds == noticeBeds)&&(identical(other.occupancyPercentage, occupancyPercentage) || other.occupancyPercentage == occupancyPercentage)&&(identical(other.totalRooms, totalRooms) || other.totalRooms == totalRooms)&&(identical(other.activeBookings, activeBookings) || other.activeBookings == activeBookings)&&(identical(other.activeGuests, activeGuests) || other.activeGuests == activeGuests)&&(identical(other.todayRevenue, todayRevenue) || other.todayRevenue == todayRevenue)&&(identical(other.monthlyRevenue, monthlyRevenue) || other.monthlyRevenue == monthlyRevenue)&&(identical(other.pendingDues, pendingDues) || other.pendingDues == pendingDues)&&(identical(other.totalExpenses, totalExpenses) || other.totalExpenses == totalExpenses)&&(identical(other.todayCheckIns, todayCheckIns) || other.todayCheckIns == todayCheckIns)&&(identical(other.todayCheckOuts, todayCheckOuts) || other.todayCheckOuts == todayCheckOuts)&&(identical(other.pendingTasks, pendingTasks) || other.pendingTasks == pendingTasks));
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is _DashboardOverviewDto&&(identical(other.totalBeds, totalBeds) || other.totalBeds == totalBeds)&&(identical(other.occupiedBeds, occupiedBeds) || other.occupiedBeds == occupiedBeds)&&(identical(other.vacantBeds, vacantBeds) || other.vacantBeds == vacantBeds)&&(identical(other.noticeBeds, noticeBeds) || other.noticeBeds == noticeBeds)&&(identical(other.occupancyPercentage, occupancyPercentage) || other.occupancyPercentage == occupancyPercentage)&&(identical(other.totalRooms, totalRooms) || other.totalRooms == totalRooms)&&(identical(other.totalFloors, totalFloors) || other.totalFloors == totalFloors)&&(identical(other.activeBookings, activeBookings) || other.activeBookings == activeBookings)&&(identical(other.activeGuests, activeGuests) || other.activeGuests == activeGuests)&&(identical(other.todayRevenue, todayRevenue) || other.todayRevenue == todayRevenue)&&(identical(other.monthlyRevenue, monthlyRevenue) || other.monthlyRevenue == monthlyRevenue)&&(identical(other.pendingDues, pendingDues) || other.pendingDues == pendingDues)&&(identical(other.totalExpenses, totalExpenses) || other.totalExpenses == totalExpenses)&&(identical(other.todayCheckIns, todayCheckIns) || other.todayCheckIns == todayCheckIns)&&(identical(other.todayCheckOuts, todayCheckOuts) || other.todayCheckOuts == todayCheckOuts)&&(identical(other.pendingTasks, pendingTasks) || other.pendingTasks == pendingTasks));
 }
 
 @JsonKey(includeFromJson: false, includeToJson: false)
 @override
-int get hashCode => Object.hash(runtimeType,totalBeds,occupiedBeds,vacantBeds,noticeBeds,occupancyPercentage,totalRooms,activeBookings,activeGuests,todayRevenue,monthlyRevenue,pendingDues,totalExpenses,todayCheckIns,todayCheckOuts,pendingTasks);
+int get hashCode => Object.hash(runtimeType,totalBeds,occupiedBeds,vacantBeds,noticeBeds,occupancyPercentage,totalRooms,totalFloors,activeBookings,activeGuests,todayRevenue,monthlyRevenue,pendingDues,totalExpenses,todayCheckIns,todayCheckOuts,pendingTasks);
 
 @override
 String toString() {
-  return 'DashboardOverviewDto(totalBeds: $totalBeds, occupiedBeds: $occupiedBeds, vacantBeds: $vacantBeds, noticeBeds: $noticeBeds, occupancyPercentage: $occupancyPercentage, totalRooms: $totalRooms, activeBookings: $activeBookings, activeGuests: $activeGuests, todayRevenue: $todayRevenue, monthlyRevenue: $monthlyRevenue, pendingDues: $pendingDues, totalExpenses: $totalExpenses, todayCheckIns: $todayCheckIns, todayCheckOuts: $todayCheckOuts, pendingTasks: $pendingTasks)';
+  return 'DashboardOverviewDto(totalBeds: $totalBeds, occupiedBeds: $occupiedBeds, vacantBeds: $vacantBeds, noticeBeds: $noticeBeds, occupancyPercentage: $occupancyPercentage, totalRooms: $totalRooms, totalFloors: $totalFloors, activeBookings: $activeBookings, activeGuests: $activeGuests, todayRevenue: $todayRevenue, monthlyRevenue: $monthlyRevenue, pendingDues: $pendingDues, totalExpenses: $totalExpenses, todayCheckIns: $todayCheckIns, todayCheckOuts: $todayCheckOuts, pendingTasks: $pendingTasks)';
 }
 
 
@@ -275,7 +277,7 @@ abstract mixin class _$DashboardOverviewDtoCopyWith<$Res> implements $DashboardO
   factory _$DashboardOverviewDtoCopyWith(_DashboardOverviewDto value, $Res Function(_DashboardOverviewDto) _then) = __$DashboardOverviewDtoCopyWithImpl;
 @override @useResult
 $Res call({
- int totalBeds, int occupiedBeds, int vacantBeds, int noticeBeds, double occupancyPercentage, int totalRooms, int activeBookings, int activeGuests, double todayRevenue, double monthlyRevenue, double pendingDues, double totalExpenses, int todayCheckIns, int todayCheckOuts, int pendingTasks
+ int totalBeds, int occupiedBeds, int vacantBeds, int noticeBeds, double occupancyPercentage, int totalRooms, int totalFloors, int activeBookings, int activeGuests, double todayRevenue, double monthlyRevenue, double pendingDues, double totalExpenses, int todayCheckIns, int todayCheckOuts, int pendingTasks
 });
 
 
@@ -292,7 +294,7 @@ class __$DashboardOverviewDtoCopyWithImpl<$Res>
 
 /// Create a copy of DashboardOverviewDto
 /// with the given fields replaced by the non-null parameter values.
-@override @pragma('vm:prefer-inline') $Res call({Object? totalBeds = null,Object? occupiedBeds = null,Object? vacantBeds = null,Object? noticeBeds = null,Object? occupancyPercentage = null,Object? totalRooms = null,Object? activeBookings = null,Object? activeGuests = null,Object? todayRevenue = null,Object? monthlyRevenue = null,Object? pendingDues = null,Object? totalExpenses = null,Object? todayCheckIns = null,Object? todayCheckOuts = null,Object? pendingTasks = null,}) {
+@override @pragma('vm:prefer-inline') $Res call({Object? totalBeds = null,Object? occupiedBeds = null,Object? vacantBeds = null,Object? noticeBeds = null,Object? occupancyPercentage = null,Object? totalRooms = null,Object? totalFloors = null,Object? activeBookings = null,Object? activeGuests = null,Object? todayRevenue = null,Object? monthlyRevenue = null,Object? pendingDues = null,Object? totalExpenses = null,Object? todayCheckIns = null,Object? todayCheckOuts = null,Object? pendingTasks = null,}) {
   return _then(_DashboardOverviewDto(
 totalBeds: null == totalBeds ? _self.totalBeds : totalBeds // ignore: cast_nullable_to_non_nullable
 as int,occupiedBeds: null == occupiedBeds ? _self.occupiedBeds : occupiedBeds // ignore: cast_nullable_to_non_nullable
@@ -300,6 +302,7 @@ as int,vacantBeds: null == vacantBeds ? _self.vacantBeds : vacantBeds // ignore:
 as int,noticeBeds: null == noticeBeds ? _self.noticeBeds : noticeBeds // ignore: cast_nullable_to_non_nullable
 as int,occupancyPercentage: null == occupancyPercentage ? _self.occupancyPercentage : occupancyPercentage // ignore: cast_nullable_to_non_nullable
 as double,totalRooms: null == totalRooms ? _self.totalRooms : totalRooms // ignore: cast_nullable_to_non_nullable
+as int,totalFloors: null == totalFloors ? _self.totalFloors : totalFloors // ignore: cast_nullable_to_non_nullable
 as int,activeBookings: null == activeBookings ? _self.activeBookings : activeBookings // ignore: cast_nullable_to_non_nullable
 as int,activeGuests: null == activeGuests ? _self.activeGuests : activeGuests // ignore: cast_nullable_to_non_nullable
 as int,todayRevenue: null == todayRevenue ? _self.todayRevenue : todayRevenue // ignore: cast_nullable_to_non_nullable

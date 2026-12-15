@@ -45,6 +45,9 @@ class DashboardNotifier extends StateNotifier<DashboardState> {
   final GreetingService greetingService;
   final AttendancePolicy attendancePolicy;
   int _loadSequence = 0;
+  int? _inFlightPropertyId;
+  String? _inFlightPermSig;
+  String? _lastLoadedPermSig;
   String? _lastPermissionsSignature;
 
   DashboardNotifier({
@@ -59,8 +62,17 @@ class DashboardNotifier extends StateNotifier<DashboardState> {
            ),
        super(DashboardState());
 
-  bool shouldLoadForProperty(int propertyId) {
-    return state.activePropertyId != propertyId || !state.hasAnyLoadedData;
+  bool shouldLoadForProperty(
+    int propertyId, {
+    UserPermissionsSummary? permissions,
+  }) {
+    final permSig = _computePermissionsSignature(permissions);
+    if (_inFlightPropertyId == propertyId && _inFlightPermSig == permSig) {
+      return false;
+    }
+    return state.activePropertyId != propertyId ||
+        !state.hasAnyLoadedData ||
+        _lastLoadedPermSig != permSig;
   }
 
   String _computePermissionsSignature(UserPermissionsSummary? permissions) {
@@ -275,7 +287,18 @@ class DashboardNotifier extends StateNotifier<DashboardState> {
     final repo = repository;
     if (repo == null) return;
 
+    final permSig = _computePermissionsSignature(permissions);
+    // P0-1: Deduplicate identical concurrent non-refresh dashboard loads so
+    // boot & property switches never fire duplicate 6-call bursts.
+    if (!isRefresh &&
+        _inFlightPropertyId == propertyId &&
+        _inFlightPermSig == permSig) {
+      return;
+    }
+
     final int requestId = ++_loadSequence;
+    _inFlightPropertyId = propertyId;
+    _inFlightPermSig = permSig;
     final bool propertyChanged = state.activePropertyId != propertyId;
 
     state = state.copyWith(
@@ -310,19 +333,28 @@ class DashboardNotifier extends StateNotifier<DashboardState> {
       return loader();
     }
 
-    final results = await Future.wait<Object>([
-      repo.getOverview(propertyId: propertyId),
-      guardOwnerAnalytics(() => repo.getRevenueTrends(propertyId: propertyId)),
-      guardOwnerAnalytics(
-        () => repo.getOccupancyAnalytics(propertyId: propertyId),
-      ),
-      guardOwnerAnalytics(() => repo.getGuestAnalytics(propertyId: propertyId)),
-      repo.getOperations(propertyId: propertyId),
-      repo.getAlerts(propertyId: propertyId),
-    ]);
+    late final List<Object> results;
+    try {
+      results = await Future.wait<Object>([
+        repo.getOverview(propertyId: propertyId),
+        guardOwnerAnalytics(() => repo.getRevenueTrends(propertyId: propertyId)),
+        guardOwnerAnalytics(
+          () => repo.getOccupancyAnalytics(propertyId: propertyId),
+        ),
+        guardOwnerAnalytics(() => repo.getGuestAnalytics(propertyId: propertyId)),
+        repo.getOperations(propertyId: propertyId),
+        repo.getAlerts(propertyId: propertyId),
+      ]);
+    } finally {
+      if (requestId == _loadSequence) {
+        _inFlightPropertyId = null;
+        _inFlightPermSig = null;
+      }
+    }
 
     // Guard against stale async responses after rapid property switches
     if (!mounted || requestId != _loadSequence) return;
+    _lastLoadedPermSig = permSig;
 
     final overview =
         results[0] as DashboardSectionResult<DashboardOverviewDto>;
@@ -493,20 +525,32 @@ final dashboardNotifierProvider =
         syncWorkspaceContext();
       });
 
-      // Auto-reload whenever user switches active property
+      // Auto-sync context on property switch. Do NOT fire a pre-permissions
+      // dashboard burst while `permissionsProvider` is refreshing for `next`,
+      // because `permissionsProvider` watches `activePropertyIdProvider` and
+      // will trigger a single deduplicated load once permissions settle (`P0-1`).
       ref.listen<int?>(activePropertyIdProvider, (previous, next) {
         syncWorkspaceContext(propertyIdOverride: next);
         if (next != null && next > 0 && next != previous) {
-          final perms = ref.read(permissionsProvider).valueOrNull;
-          triggerLoad(next, perms);
+          final permsAsync = ref.read(permissionsProvider);
+          final perms = permsAsync.valueOrNull;
+          if (!permsAsync.isLoading &&
+              !permsAsync.hasError &&
+              perms != null &&
+              notifier.shouldLoadForProperty(next, permissions: perms)) {
+            triggerLoad(next, perms);
+          }
         }
       });
 
-      // Hydrate when permissions resolve (also covers first load after login)
+      // Hydrate when permissions resolve cleanly (ignore Riverpod's transient
+      // `AsyncLoading(value: previousPerms)` emission during property switch so
+      // Home never fires duplicate or stale-permission 6-call bursts).
       ref.listen<AsyncValue<UserPermissionsSummary?>>(permissionsProvider, (
         previous,
         next,
       ) {
+        if (next.isLoading || next.hasError) return;
         syncWorkspaceContext();
         final perms = next.valueOrNull;
         if (perms != null) {
@@ -517,7 +561,7 @@ final dashboardNotifierProvider =
                   : null);
           if (propId != null &&
               propId > 0 &&
-              notifier.shouldLoadForProperty(propId)) {
+              notifier.shouldLoadForProperty(propId, permissions: perms)) {
             triggerLoad(propId, perms);
           }
         }
@@ -526,15 +570,24 @@ final dashboardNotifierProvider =
       // Perform initial synchronous workspace sync on provider creation.
       syncWorkspaceContext();
 
-      // Kick off initial load if activePropertyId is already hydrated
+      // Kick off initial load ONLY if permissions are already resolved;
+      // otherwise wait for the single settled `permissionsProvider` emission
+      // above so cold boot fires 1x (not 2x) and respects `OWNER_ANALYTICS` locks.
       final initialPropertyId = ref.read(activePropertyIdProvider);
-      if (initialPropertyId != null && initialPropertyId > 0) {
+      final initialPermsAsync = ref.read(permissionsProvider);
+      final initialPerms = initialPermsAsync.valueOrNull;
+      if (initialPropertyId != null &&
+          initialPropertyId > 0 &&
+          !initialPermsAsync.isLoading &&
+          !initialPermsAsync.hasError &&
+          initialPerms != null) {
         Future.microtask(() {
-          if (notifier.mounted) {
-            triggerLoad(
-              initialPropertyId,
-              ref.read(permissionsProvider).valueOrNull,
-            );
+          if (notifier.mounted &&
+              notifier.shouldLoadForProperty(
+                initialPropertyId,
+                permissions: initialPerms,
+              )) {
+            triggerLoad(initialPropertyId, initialPerms);
           }
         });
       }

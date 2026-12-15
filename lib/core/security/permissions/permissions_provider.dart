@@ -163,3 +163,10 @@ final resolvedStaffIdProvider = Provider<int?>((ref) {
   if (userStaffId != null && userStaffId > 0) return userStaffId;
   return null;
 });
+
+/// Tiny non-PII floor count cache keyed by `propertyId`, populated
+/// opportunistically only when Rooms / Setup actually loads floors.
+/// Never triggers HTTP requests or instantiates `RoomsNotifier` on Home boot (`P0-1`).
+final propertyFloorCountCacheProvider = StateProvider<Map<int, int>>(
+  (ref) => const <int, int>{},
+);

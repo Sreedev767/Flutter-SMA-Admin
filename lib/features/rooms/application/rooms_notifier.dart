@@ -36,6 +36,15 @@ final StateNotifierProvider<RoomsNotifier, RoomsState> roomsNotifierProvider =
         onSubscriptionUsageChanged: () {
           ref.invalidate(propertySubscriptionProvider);
         },
+        onFloorsLoaded: (propertyId, floorCount) {
+          final current = ref.read(propertyFloorCountCacheProvider);
+          if (current[propertyId] != floorCount) {
+            ref.read(propertyFloorCountCacheProvider.notifier).state = {
+              ...current,
+              propertyId: floorCount,
+            };
+          }
+        },
       );
 
       final initialPropId = ref.read(activePropertyIdProvider);
@@ -121,6 +130,7 @@ class RoomsNotifier extends StateNotifier<RoomsState> {
   final IRoomsRepository repository;
   final IPropertySubscriptionRepository? subscriptionRepository;
   final void Function()? onSubscriptionUsageChanged;
+  final void Function(int propertyId, int floorCount)? onFloorsLoaded;
 
   int? _inFlightPropertyId;
   Future<void>? _inFlightLoad;
@@ -129,6 +139,7 @@ class RoomsNotifier extends StateNotifier<RoomsState> {
     required this.repository,
     this.subscriptionRepository,
     this.onSubscriptionUsageChanged,
+    this.onFloorsLoaded,
   }) : super(const RoomsState());
 
   Future<void> loadBoard({
@@ -181,6 +192,7 @@ class RoomsNotifier extends StateNotifier<RoomsState> {
           hasLoaded: true,
           clearError: true,
         );
+        onFloorsLoaded?.call(propertyId, bundle.lookups.floors.length);
       } catch (e) {
         if (!mounted) return;
         state = state.copyWith(
@@ -247,6 +259,7 @@ class RoomsNotifier extends StateNotifier<RoomsState> {
       );
       if (!mounted) return null;
       state = state.copyWith(isMutating: false, lookups: freshLookups);
+      onFloorsLoaded?.call(propertyId, freshLookups.floors.length);
       return null;
     } catch (e) {
       final msg = _extractFriendlyError(e);

@@ -183,7 +183,7 @@ final _ownerPerms = UserPermissionsSummary(
   ),
 );
 
-DashboardState _sampleOwnerDashboardState() {
+DashboardState _sampleOwnerDashboardState({int totalFloors = 2}) {
   return DashboardState(
     activePropertyId: 7,
     propertyName: 'Greenview Boys Hostel',
@@ -199,13 +199,14 @@ DashboardState _sampleOwnerDashboardState() {
     ),
     liveData: DashboardLiveData(
       overview: DashboardSectionResult.loaded(
-        const DashboardOverviewDto(
+        DashboardOverviewDto(
           totalBeds: 48,
           occupiedBeds: 42,
           vacantBeds: 4,
           noticeBeds: 2,
           occupancyPercentage: 87.5,
           totalRooms: 16,
+          totalFloors: totalFloors,
           activeBookings: 42,
           activeGuests: 42,
           todayRevenue: 24500,
@@ -485,7 +486,9 @@ void main() {
               ),
               permissionsProvider.overrideWith((_) async => _ownerPerms),
               dashboardNotifierProvider.overrideWith(
-                (_) => _FakeDashboardNotifier(_sampleOwnerDashboardState()),
+                (_) => _FakeDashboardNotifier(
+                  _sampleOwnerDashboardState(totalFloors: 0),
+                ),
               ),
               roomsNotifierProvider.overrideWith(
                 (_) => _FakeRoomsNotifier(_sampleRoomsState(floorCount: 0)),

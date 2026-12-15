@@ -53,6 +53,7 @@ abstract class DashboardOverviewDto with _$DashboardOverviewDto {
     @Default(0) int noticeBeds,
     @Default(0.0) double occupancyPercentage,
     @Default(0) int totalRooms,
+    @Default(0) int totalFloors,
     @Default(0) int activeBookings,
     @Default(0) int activeGuests,
     @Default(0.0) double todayRevenue,
@@ -127,6 +128,16 @@ abstract class DashboardOverviewDto with _$DashboardOverviewDto {
           ? occPct
           : (totalBeds > 0 ? (occupiedBeds / totalBeds) * 100.0 : 0.0),
       totalRooms: _toInt(_pick(map, ['totalRooms', 'TotalRooms', 'roomCount'])),
+      totalFloors: _toInt(
+        _pick(map, [
+          'totalFloors',
+          'TotalFloors',
+          'floorCount',
+          'FloorCount',
+          'floorsCount',
+          'FloorsCount',
+        ]),
+      ),
       activeBookings: _toInt(
         _pick(map, [
           'activeBookings',

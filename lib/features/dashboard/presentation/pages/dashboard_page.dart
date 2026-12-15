@@ -654,9 +654,20 @@ class _DashboardPageState extends ConsumerState<DashboardPage> {
     final activePropertyType = ref.watch(activePropertyTypeProvider);
     final activeSubType = ref.watch(activePropertySubTypeProvider);
     final authState = ref.watch(authNotifierProvider);
-    final liveFloorCount = ref.watch(
-      roomsNotifierProvider.select((s) => s.lookups.floors.length),
-    );
+    // P0-1: NEVER watch `roomsNotifierProvider` on Home boot (would trigger 7
+    // unnecessary room/lookup HTTP calls). Source floor count from the overview
+    // payload or the tiny zero-HTTP floor-count cache; omit `· NF` if unknown.
+    final overviewFloorCount = dashboardState.overview?.totalFloors ?? 0;
+    final activePropIdForFloors = activeProperty?.propertyId;
+    final cachedFloorCount = activePropIdForFloors != null
+        ? ref.watch(
+            propertyFloorCountCacheProvider.select(
+              (cache) => cache[activePropIdForFloors] ?? 0,
+            ),
+          )
+        : 0;
+    final liveFloorCount =
+        overviewFloorCount > 0 ? overviewFloorCount : cachedFloorCount;
 
     final c = context.designColors;
     final t = context.designText;
