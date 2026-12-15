@@ -2,29 +2,17 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:admin_app/core/security/permissions/permission_gate.dart';
 import 'package:admin_app/core/security/permissions/permissions_provider.dart';
 import 'package:admin_app/core/adaptive/domain/entities/adaptive_enums.dart';
 import 'package:admin_app/core/security/permissions/user_permissions_model.dart';
 import 'package:admin_app/features/dashboard/domain/entities/dashboard_section_result.dart';
 import 'package:admin_app/features/dashboard/infrastructure/dtos/dashboard_dtos.dart';
 import 'package:admin_app/features/dashboard/presentation/widgets/navigation/floating_bottom_nav.dart';
-import 'package:admin_app/features/dashboard/presentation/widgets/priority/hero_3d_occupancy_card.dart';
 import 'package:admin_app/features/dashboard/presentation/widgets/priority/priority_quick_actions_grid.dart';
 import 'package:admin_app/features/dashboard/presentation/widgets/priority/secondary_analytics_section.dart';
 
 void main() {
-  const sampleOverview = DashboardOverviewDto(
-    totalBeds: 60,
-    occupiedBeds: 48,
-    vacantBeds: 9,
-    noticeBeds: 3,
-    todayRevenue: 32000,
-    pendingDues: 12000,
-    activeGuests: 48,
-    todayCheckIns: 3,
-    todayCheckOuts: 1,
-  );
-
   const sampleTrends = [
     RevenueTrendPointDto(label: 'Jan', revenue: 120000),
     RevenueTrendPointDto(label: 'Feb', revenue: 145000),
@@ -81,9 +69,15 @@ void main() {
               body: SingleChildScrollView(
                 child: Column(
                   children: [
-                    const Hero3DOccupancyCard(
-                      overview: sampleOverview,
-                      propertyName: 'Koramangala PG',
+                    const PermissionGate(
+                      menuKey: 'assets.payments',
+                      lockedFallback: Text('Active Residents'),
+                      child: Column(
+                        children: [
+                          Text("Today's Collection"),
+                          Text('Pending Dues'),
+                        ],
+                      ),
                     ),
                     PriorityQuickActionsGrid(onNavigate: (_) {}),
                     const SecondaryAnalyticsSection(
@@ -131,9 +125,15 @@ void main() {
                 body: SingleChildScrollView(
                   child: Column(
                     children: [
-                      const Hero3DOccupancyCard(
-                        overview: sampleOverview,
-                        propertyName: 'Koramangala PG',
+                      const PermissionGate(
+                        menuKey: 'assets.payments',
+                        lockedFallback: Text('Active Residents'),
+                        child: Column(
+                          children: [
+                            Text("Today's Collection"),
+                            Text('Pending Dues'),
+                          ],
+                        ),
                       ),
                       PriorityQuickActionsGrid(onNavigate: (_) {}),
                       const SecondaryAnalyticsSection(

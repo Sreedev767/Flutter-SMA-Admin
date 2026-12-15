@@ -83,109 +83,13 @@ class _DashboardPageState extends ConsumerState<DashboardPage> {
     double refreshTriggerPullDistance,
     double refreshIndicatorExtent,
   ) {
-    final progress = (pulledExtent / refreshTriggerPullDistance).clamp(
-      0.0,
-      1.4,
-    );
-    final loadedChambers = switch (refreshState) {
-      RefreshIndicatorMode.refresh => 6,
-      RefreshIndicatorMode.done => 6,
-      _ => (progress.clamp(0.0, 1.0) * 6).round().clamp(0, 6),
-    };
-    final rotationAngle = refreshState == RefreshIndicatorMode.refresh
-        ? (DateTime.now().millisecondsSinceEpoch / 140.0) % (math.pi * 2)
-        : progress * math.pi * 1.35;
-    final statusLabel = switch (refreshState) {
-      RefreshIndicatorMode.drag => 'Swipe to Reload · $loadedChambers/6',
-      RefreshIndicatorMode.armed => 'Release to Lock Chamber',
-      RefreshIndicatorMode.refresh => 'Chambering Live Data...',
-      RefreshIndicatorMode.done => 'Chamber Locked · Updated',
-      RefreshIndicatorMode.inactive => '',
-    };
-
     if (pulledExtent < 8 && refreshState == RefreshIndicatorMode.inactive) {
       return const SizedBox.shrink();
     }
-
-    final c = context.designColors;
-    final t = context.designText;
-    final pillBg = c.isDark ? c.surfaceElevated : c.surfaceInverse;
-    final pillFg = c.isDark ? c.textPrimary : c.textInverse;
-
-    return Container(
-      alignment: Alignment.center,
-      padding: const EdgeInsets.symmetric(horizontal: DesignSpacing.s16),
-      child: Opacity(
-        opacity: (progress * 1.4).clamp(0.0, 1.0),
-        child: Container(
-          padding: const EdgeInsets.symmetric(
-            horizontal: 14,
-            vertical: DesignSpacing.s8,
-          ),
-          decoration: BoxDecoration(
-            color: pillBg,
-            borderRadius: BorderRadius.circular(18),
-            boxShadow: DesignElevation.md(isDark: c.isDark),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              SizedBox(
-                width: 28,
-                height: 28,
-                child: CustomPaint(
-                  painter: _RevolverCylinderPainter(
-                    loadedChambers: loadedChambers,
-                    rotationRadians: rotationAngle,
-                    bodyColor: Color.lerp(pillBg, pillFg, 0.08)!,
-                    rimColor: pillFg.withValues(alpha: 0.24),
-                    loadedColor: c.brandPrimary,
-                    emptyColor: c.background.withValues(alpha: 0.55),
-                    primerColor: c.statusDue.accent,
-                    hubColor: pillFg.withValues(alpha: 0.70),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 10),
-              Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    statusLabel,
-                    style: t.caption.copyWith(
-                      color: pillFg,
-                      fontSize: 11.5,
-                      fontWeight: FontWeight.w700,
-                      letterSpacing: -0.1,
-                    ),
-                  ),
-                  const SizedBox(height: 3),
-                  Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: List.generate(6, (idx) {
-                      final loaded = idx < loadedChambers;
-                      return Container(
-                        width: 10,
-                        height: 3.5,
-                        margin: const EdgeInsets.only(right: 3),
-                        decoration: BoxDecoration(
-                          color: loaded
-                              ? (refreshState == RefreshIndicatorMode.done
-                                    ? c.success.accent
-                                    : c.brandPrimary)
-                              : pillFg.withValues(alpha: 0.24),
-                          borderRadius: BorderRadius.circular(DesignSpacing.s4),
-                        ),
-                      );
-                    }),
-                  ),
-                ],
-              ),
-            ],
-          ),
-        ),
-      ),
+    return _GunReloadRefreshIndicator(
+      refreshState: refreshState,
+      pulledExtent: pulledExtent,
+      refreshTriggerPullDistance: refreshTriggerPullDistance,
     );
   }
 
@@ -1312,6 +1216,182 @@ class _DashboardAnalyticsSection extends ConsumerWidget {
   }
 }
 
+/// Pull-to-refresh revolver pill backed by a real [AnimationController] that
+/// ticks ONLY while [refreshState] is [RefreshIndicatorMode.refresh] (`P2`),
+/// isolated inside a [RepaintBoundary] with cached [Paint]s (zero idle tickers
+/// and zero `DateTime.now()` calls inside `build`).
+class _GunReloadRefreshIndicator extends StatefulWidget {
+  final RefreshIndicatorMode refreshState;
+  final double pulledExtent;
+  final double refreshTriggerPullDistance;
+
+  const _GunReloadRefreshIndicator({
+    required this.refreshState,
+    required this.pulledExtent,
+    required this.refreshTriggerPullDistance,
+  });
+
+  @override
+  State<_GunReloadRefreshIndicator> createState() =>
+      _GunReloadRefreshIndicatorState();
+}
+
+class _GunReloadRefreshIndicatorState extends State<_GunReloadRefreshIndicator>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _spinController;
+
+  @override
+  void initState() {
+    super.initState();
+    _spinController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 880),
+    );
+    _syncSpinState();
+  }
+
+  @override
+  void didUpdateWidget(covariant _GunReloadRefreshIndicator oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.refreshState != widget.refreshState) {
+      _syncSpinState();
+    }
+  }
+
+  void _syncSpinState() {
+    final shouldSpin = widget.refreshState == RefreshIndicatorMode.refresh;
+    if (shouldSpin && !_spinController.isAnimating) {
+      _spinController.repeat();
+    } else if (!shouldSpin && _spinController.isAnimating) {
+      _spinController.stop();
+    }
+  }
+
+  @override
+  void dispose() {
+    _spinController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final progress =
+        (widget.pulledExtent / widget.refreshTriggerPullDistance).clamp(
+          0.0,
+          1.4,
+        );
+    final loadedChambers = switch (widget.refreshState) {
+      RefreshIndicatorMode.refresh => 6,
+      RefreshIndicatorMode.done => 6,
+      _ => (progress.clamp(0.0, 1.0) * 6).round().clamp(0, 6),
+    };
+    final statusLabel = switch (widget.refreshState) {
+      RefreshIndicatorMode.drag => 'Swipe to Reload · $loadedChambers/6',
+      RefreshIndicatorMode.armed => 'Release to Lock Chamber',
+      RefreshIndicatorMode.refresh => 'Chambering Live Data...',
+      RefreshIndicatorMode.done => 'Chamber Locked · Updated',
+      RefreshIndicatorMode.inactive => '',
+    };
+
+    final c = context.designColors;
+    final t = context.designText;
+    final pillBg = c.isDark ? c.surfaceElevated : c.surfaceInverse;
+    final pillFg = c.isDark ? c.textPrimary : c.textInverse;
+    final bodyColor = Color.lerp(pillBg, pillFg, 0.08)!;
+    final rimColor = pillFg.withValues(alpha: 0.24);
+    final emptyColor = c.background.withValues(alpha: 0.55);
+    final hubColor = pillFg.withValues(alpha: 0.70);
+
+    return Container(
+      alignment: Alignment.center,
+      padding: const EdgeInsets.symmetric(horizontal: DesignSpacing.s16),
+      child: Opacity(
+        opacity: (progress * 1.4).clamp(0.0, 1.0),
+        child: Container(
+          padding: const EdgeInsets.symmetric(
+            horizontal: 14,
+            vertical: DesignSpacing.s8,
+          ),
+          decoration: BoxDecoration(
+            color: pillBg,
+            borderRadius: BorderRadius.circular(18),
+            boxShadow: DesignElevation.md(isDark: c.isDark),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              RepaintBoundary(
+                child: SizedBox(
+                  width: 28,
+                  height: 28,
+                  child: AnimatedBuilder(
+                    animation: _spinController,
+                    builder: (_, _) {
+                      final rotationAngle =
+                          widget.refreshState == RefreshIndicatorMode.refresh
+                          ? _spinController.value * math.pi * 2
+                          : progress * math.pi * 1.35;
+                      return CustomPaint(
+                        painter: _RevolverCylinderPainter(
+                          loadedChambers: loadedChambers,
+                          rotationRadians: rotationAngle,
+                          bodyColor: bodyColor,
+                          rimColor: rimColor,
+                          loadedColor: c.brandPrimary,
+                          emptyColor: emptyColor,
+                          primerColor: c.statusDue.accent,
+                          hubColor: hubColor,
+                        ),
+                      );
+                    },
+                  ),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    statusLabel,
+                    style: t.caption.copyWith(
+                      color: pillFg,
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: -0.1,
+                    ),
+                  ),
+                  const SizedBox(height: 3),
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: List.generate(6, (idx) {
+                      final loaded = idx < loadedChambers;
+                      return Container(
+                        width: 10,
+                        height: 3.5,
+                        margin: const EdgeInsets.only(right: 3),
+                        decoration: BoxDecoration(
+                          color: loaded
+                              ? (widget.refreshState ==
+                                        RefreshIndicatorMode.done
+                                    ? c.success.accent
+                                    : c.brandPrimary)
+                              : pillFg.withValues(alpha: 0.24),
+                          borderRadius: BorderRadius.circular(DesignSpacing.s4),
+                        ),
+                      );
+                    }),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _RevolverCylinderPainter extends CustomPainter {
   final int loadedChambers;
   final double rotationRadians;
@@ -1322,7 +1402,14 @@ class _RevolverCylinderPainter extends CustomPainter {
   final Color primerColor;
   final Color hubColor;
 
-  const _RevolverCylinderPainter({
+  final Paint _bodyPaint;
+  final Paint _rimPaint;
+  final Paint _loadedPaint;
+  final Paint _emptyPaint;
+  final Paint _primerPaint;
+  final Paint _hubPaint;
+
+  _RevolverCylinderPainter({
     required this.loadedChambers,
     required this.rotationRadians,
     required this.bodyColor,
@@ -1331,7 +1418,15 @@ class _RevolverCylinderPainter extends CustomPainter {
     required this.emptyColor,
     required this.primerColor,
     required this.hubColor,
-  });
+  }) : _bodyPaint = Paint()..color = bodyColor,
+       _rimPaint = Paint()
+         ..color = rimColor
+         ..style = PaintingStyle.stroke
+         ..strokeWidth = 1.4,
+       _loadedPaint = Paint()..color = loadedColor,
+       _emptyPaint = Paint()..color = emptyColor,
+       _primerPaint = Paint()..color = primerColor,
+       _hubPaint = Paint()..color = hubColor;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -1342,13 +1437,8 @@ class _RevolverCylinderPainter extends CustomPainter {
     canvas.translate(center.dx, center.dy);
     canvas.rotate(rotationRadians);
 
-    final bodyPaint = Paint()..color = bodyColor;
-    final rimPaint = Paint()
-      ..color = rimColor
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.4;
-    canvas.drawCircle(Offset.zero, outerRadius, bodyPaint);
-    canvas.drawCircle(Offset.zero, outerRadius, rimPaint);
+    canvas.drawCircle(Offset.zero, outerRadius, _bodyPaint);
+    canvas.drawCircle(Offset.zero, outerRadius, _rimPaint);
 
     final chamberOrbit = outerRadius * 0.56;
     final chamberRadius = outerRadius * 0.21;
@@ -1359,20 +1449,17 @@ class _RevolverCylinderPainter extends CustomPainter {
         math.sin(angle) * chamberOrbit,
       );
       final isLoaded = i < loadedChambers;
-      final chamberPaint = Paint()
-        ..color = isLoaded ? loadedColor : emptyColor;
-      canvas.drawCircle(offset, chamberRadius, chamberPaint);
+      canvas.drawCircle(
+        offset,
+        chamberRadius,
+        isLoaded ? _loadedPaint : _emptyPaint,
+      );
       if (isLoaded) {
-        final primerPaint = Paint()..color = primerColor;
-        canvas.drawCircle(offset, chamberRadius * 0.36, primerPaint);
+        canvas.drawCircle(offset, chamberRadius * 0.36, _primerPaint);
       }
     }
 
-    canvas.drawCircle(
-      Offset.zero,
-      outerRadius * 0.16,
-      Paint()..color = hubColor,
-    );
+    canvas.drawCircle(Offset.zero, outerRadius * 0.16, _hubPaint);
     canvas.restore();
   }
 

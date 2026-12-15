@@ -252,9 +252,96 @@ class PermissionDeniedState extends StatelessWidget {
   }
 }
 
+/// Shared single-ticker pulse scope for groups of [SkeletonLoader] widgets
+/// (`P2`).
+///
+/// Wrapping a skeleton layout in [SkeletonPulseScope] reduces N independent
+/// `AnimationController.repeat()` tickers (e.g. 7 on Home, 10 offline) down to
+/// **1** shared reduced-motion-safe controller.
+class SkeletonPulseScope extends StatefulWidget {
+  final Widget child;
+
+  const SkeletonPulseScope({super.key, required this.child});
+
+  static Animation<double>? maybeOf(BuildContext context) {
+    return context
+        .dependOnInheritedWidgetOfExactType<_SkeletonPulseInherited>()
+        ?.animation;
+  }
+
+  @override
+  State<SkeletonPulseScope> createState() => _SkeletonPulseScopeState();
+}
+
+class _SkeletonPulseScopeState extends State<SkeletonPulseScope>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    SkeletonLoader.activeControllerCount++;
+    _controller = AnimationController(
+      vsync: this,
+      duration: DesignMotion.skeletonPulse,
+    );
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _controller.stop();
+      _controller.value = 0.5;
+    } else if (!_controller.isAnimating) {
+      _controller.repeat(reverse: true);
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    SkeletonLoader.activeControllerCount--;
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return _SkeletonPulseInherited(
+      animation: _controller,
+      child: widget.child,
+    );
+  }
+}
+
+/// Non-notifying [InheritedWidget] so descendants receive the shared
+/// [Animation] reference ONCE without triggering `didChangeDependencies` on
+/// every 60fps tick (only the leaf [AnimatedBuilder] repaints).
+class _SkeletonPulseInherited extends InheritedWidget {
+  final Animation<double> animation;
+
+  const _SkeletonPulseInherited({
+    required this.animation,
+    required super.child,
+  });
+
+  @override
+  bool updateShouldNotify(covariant _SkeletonPulseInherited oldWidget) =>
+      oldWidget.animation != animation;
+}
+
 /// Reduced-motion-safe Skeleton Loader primitives (`SkeletonLoader`,
 /// `SkeletonLoader.card`, `SkeletonLoader.list`).
+///
+/// Automatically shares the nearest ancestor [SkeletonPulseScope]'s single
+/// [AnimationController] when present (`P2`), falling back to a standalone
+/// local controller only when rendered without a scope.
 class SkeletonLoader extends StatefulWidget {
+  /// Live count of active skeleton [AnimationController]s (used in tests to
+  /// verify shared-ticker consolidation).
+  @visibleForTesting
+  static int activeControllerCount = 0;
+
   final double? width;
   final double height;
   final double radius;
@@ -283,90 +370,106 @@ class SkeletonLoader extends StatefulWidget {
 
 class _SkeletonLoaderState extends State<SkeletonLoader>
     with SingleTickerProviderStateMixin {
-  late final AnimationController _controller;
+  AnimationController? _localController;
+  Animation<double>? _sharedPulse;
 
-  @override
-  void initState() {
-    super.initState();
-    _controller = AnimationController(
-      vsync: this,
-      duration: DesignMotion.skeletonPulse,
-    );
+  void _disposeLocalController() {
+    if (_localController != null) {
+      _localController!.dispose();
+      _localController = null;
+      SkeletonLoader.activeControllerCount--;
+    }
   }
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    final inherited = SkeletonPulseScope.maybeOf(context);
+    if (inherited != null) {
+      _sharedPulse = inherited;
+      _disposeLocalController();
+      return;
+    }
+
+    _sharedPulse = null;
+    if (_localController == null) {
+      SkeletonLoader.activeControllerCount++;
+      _localController = AnimationController(
+        vsync: this,
+        duration: DesignMotion.skeletonPulse,
+      );
+    }
+
     if (MediaQuery.disableAnimationsOf(context)) {
-      _controller.stop();
-      _controller.value = 0.5;
-    } else if (!_controller.isAnimating) {
-      _controller.repeat(reverse: true);
+      _localController!.stop();
+      _localController!.value = 0.5;
+    } else if (!_localController!.isAnimating) {
+      _localController!.repeat(reverse: true);
     }
   }
 
   @override
   void dispose() {
-    _controller.dispose();
+    _disposeLocalController();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
     final c = context.designColors;
+    final animation = _sharedPulse ?? _localController!;
+
+    Widget buildBody(double t) {
+      final pulseColor = Color.lerp(c.surfaceSecondary, c.divider, t)!;
+
+      if (!widget.isCard) {
+        return Container(
+          width: widget.width,
+          height: widget.height,
+          decoration: DesignRadii.decoration(
+            color: pulseColor,
+            radius: widget.radius,
+          ),
+        );
+      }
+
+      return AppCard(
+        radius: widget.radius,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: List.generate(widget.lines, (index) {
+            final isFirst = index == 0;
+            final isLast = index == widget.lines - 1;
+            return Padding(
+              padding: EdgeInsets.only(
+                bottom: isLast ? 0 : DesignSpacing.s12,
+              ),
+              child: FractionallySizedBox(
+                widthFactor: isFirst
+                    ? 0.55
+                    : isLast
+                    ? 0.7
+                    : 1.0,
+                child: Container(
+                  height: isFirst ? 18 : widget.height,
+                  decoration: DesignRadii.decoration(
+                    color: pulseColor,
+                    radius: DesignRadii.chip,
+                  ),
+                ),
+              ),
+            );
+          }),
+        ),
+      );
+    }
+
     return Semantics(
       label: 'Loading content',
       excludeSemantics: true,
       child: AnimatedBuilder(
-        animation: _controller,
-        builder: (context, _) {
-          final pulseColor = Color.lerp(
-            c.surfaceSecondary,
-            c.divider,
-            _controller.value,
-          )!;
-
-          if (!widget.isCard) {
-            return Container(
-              width: widget.width,
-              height: widget.height,
-              decoration: DesignRadii.decoration(
-                color: pulseColor,
-                radius: widget.radius,
-              ),
-            );
-          }
-
-          return AppCard(
-            radius: widget.radius,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: List.generate(widget.lines, (index) {
-                final isFirst = index == 0;
-                final isLast = index == widget.lines - 1;
-                return Padding(
-                  padding: EdgeInsets.only(
-                    bottom: isLast ? 0 : DesignSpacing.s12,
-                  ),
-                  child: FractionallySizedBox(
-                    widthFactor: isFirst
-                        ? 0.55
-                        : isLast
-                        ? 0.7
-                        : 1.0,
-                    child: Container(
-                      height: isFirst ? 18 : widget.height,
-                      decoration: DesignRadii.decoration(
-                        color: pulseColor,
-                        radius: DesignRadii.chip,
-                      ),
-                    ),
-                  ),
-                );
-              }),
-            ),
-          );
-        },
+        animation: animation,
+        builder: (context, _) => buildBody(animation.value),
       ),
     );
   }

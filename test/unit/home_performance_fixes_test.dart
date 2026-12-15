@@ -17,6 +17,7 @@ import 'package:admin_app/core/application/app_initialization_service.dart';
 import 'package:admin_app/core/connectivity/connectivity_notifier.dart';
 import 'package:admin_app/core/connectivity/connectivity_status.dart';
 import 'package:admin_app/core/connectivity/i_connectivity_service.dart';
+import 'package:admin_app/core/design/design.dart';
 import 'package:admin_app/core/router/shell_navigation.dart';
 import 'package:admin_app/core/security/inactivity_service.dart';
 import 'package:admin_app/core/security/permissions/permission_gate.dart';
@@ -32,12 +33,14 @@ import 'package:admin_app/features/authentication/domain/entities/auth_token.dar
 import 'package:admin_app/features/authentication/domain/entities/user_model.dart';
 import 'package:admin_app/features/authentication/domain/repositories/i_auth_repository.dart';
 import 'package:admin_app/features/authentication/presentation/pages/splash_page.dart';
+import 'package:admin_app/features/authentication/presentation/widgets/skeletons/production_skeletons.dart';
 import 'package:admin_app/features/dashboard/application/dashboard_notifier.dart';
 import 'package:admin_app/features/dashboard/domain/entities/dashboard_section_result.dart';
 import 'package:admin_app/features/dashboard/domain/repositories/i_dashboard_repository.dart';
 import 'package:admin_app/features/dashboard/infrastructure/cache/dashboard_snapshot_cache.dart';
 import 'package:admin_app/features/dashboard/infrastructure/dtos/dashboard_dtos.dart';
 import 'package:admin_app/features/dashboard/presentation/pages/dashboard_page.dart';
+import 'package:admin_app/features/dashboard/presentation/widgets/priority/dashboard_skeleton_loader.dart';
 import 'package:admin_app/features/dashboard/presentation/widgets/priority/secondary_analytics_section.dart';
 import 'package:admin_app/features/rooms/application/rooms_notifier.dart';
 
@@ -880,6 +883,47 @@ void main() {
           await tester.pump();
         }
         expect(SecondaryAnalyticsSection.chartDataBuildCount, 1);
+      },
+    );
+  });
+
+  group('P2 — Shared Skeleton Controller & Dead Code Cleanup', () {
+    testWidgets(
+      'DashboardSkeletonLoader shares ONE AnimationController across all 7 skeleton blocks and DashboardSkeletonLayout shares ONE across all 10 offline blocks',
+      (tester) async {
+        SkeletonLoader.activeControllerCount = 0;
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: AppTheme.lightTheme(),
+            home: const Scaffold(
+              body: SingleChildScrollView(child: DashboardSkeletonLoader()),
+            ),
+          ),
+        );
+        await tester.pump();
+        expect(find.byType(SkeletonLoader), findsNWidgets(7));
+        expect(SkeletonLoader.activeControllerCount, 1);
+
+        // Unmount -> controller count drops cleanly to 0
+        await tester.pumpWidget(const SizedBox.shrink());
+        expect(SkeletonLoader.activeControllerCount, 0);
+
+        // Offline DashboardSkeletonLayout (11 SkeletonBoxes) -> also strictly 1 controller!
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: AppTheme.lightTheme(),
+            home: const Scaffold(
+              body: SingleChildScrollView(child: DashboardSkeletonLayout()),
+            ),
+          ),
+        );
+        await tester.pump();
+        expect(find.byType(SkeletonLoader), findsNWidgets(11));
+        expect(SkeletonLoader.activeControllerCount, 1);
+
+        await tester.pumpWidget(const SizedBox.shrink());
+        expect(SkeletonLoader.activeControllerCount, 0);
       },
     );
   });
