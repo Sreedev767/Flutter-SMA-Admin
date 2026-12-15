@@ -15,6 +15,7 @@ import 'package:admin_app/features/rooms/application/rooms_notifier.dart';
 import 'package:admin_app/features/rooms/domain/repositories/i_rooms_repository.dart';
 import 'package:admin_app/features/rooms/infrastructure/datasources/rooms_remote_data_source.dart';
 import 'package:admin_app/features/rooms/infrastructure/dtos/room_bed_dtos.dart';
+import 'package:admin_app/features/rooms/infrastructure/repositories/rooms_repository_impl.dart';
 
 class _StubAdapter implements HttpClientAdapter {
   final Future<ResponseBody> Function(RequestOptions options) handler;
@@ -527,5 +528,126 @@ void main() {
       expect(find.textContaining('22 / 30 beds'), findsOneWidget);
       expect(find.textContaining('Next plan: Mid'), findsOneWidget);
     });
+  });
+
+  group('Empty-Rooms SP Sentinel & Floor Lookup Regression', () {
+    test(
+      'SpResultParser treats read-SP empty sentinels as empty list while still throwing on real errors and fail-closed sentinels',
+      () {
+        for (final sentinel in const [
+          'ERROR|No rooms found',
+          'ERROR|No floors found',
+          'ERROR|No beds found',
+          'ERROR|No matching payments found',
+          'ERROR|No check-ins/check-outs found for the date',
+          'ERROR|No rooms pending for cleaning',
+        ]) {
+          expect(
+            SpResultParser.extractMapList([
+              {'rowNo': 0, 'result': sentinel},
+            ]),
+            isEmpty,
+            reason: 'Expected read sentinel "$sentinel" to return []',
+          );
+          expect(
+            () => SpResultParser.assertMutationSuccess([
+              {'rowNo': 0, 'result': sentinel},
+            ]),
+            throwsA(isA<FormatException>()),
+            reason: 'Mutations must still reject "$sentinel"',
+          );
+        }
+
+        for (final realError in const [
+          'ERROR|Stored procedure timeout',
+          'ERROR|Unable to fetch rooms',
+          'ERROR|Missing required fields (propertyId / occupancy)',
+          'ERROR|No active subscription found',
+          'ERROR|No permissions found',
+          'ERROR|Room not found or already deleted',
+        ]) {
+          expect(
+            () => SpResultParser.extractMapList([
+              {'rowNo': 0, 'result': realError},
+            ]),
+            throwsA(isA<FormatException>()),
+            reason: 'Expected real/fail-closed error "$realError" to throw',
+          );
+        }
+      },
+    );
+
+    test(
+      'loadRoomsBoard preserves configured floors & room types when GetRooms returns ERROR|No rooms found',
+      () async {
+        final dio = Dio();
+        dio.httpClientAdapter = _StubAdapter((options) async {
+          if (options.path.endsWith('/api/Room/GetRooms')) {
+            return _jsonResponse([
+              {'rowNo': 0, 'result': 'ERROR|No rooms found'},
+            ]);
+          }
+          if (options.path.endsWith('/api/Bed/GetBeds')) {
+            return _jsonResponse([
+              {'rowNo': 0, 'result': 'ERROR|No beds found'},
+            ]);
+          }
+          if (options.path.endsWith('/api/AdminConfig/ListFloors')) {
+            return _jsonResponse([
+              {
+                'rowNo': 1,
+                'result': jsonEncode([
+                  {
+                    'FloorId': 11,
+                    'PropertyId': 7,
+                    'FloorName': 'Ground Floor',
+                    'IsActive': true,
+                  },
+                  {
+                    'FloorId': 12,
+                    'PropertyId': 7,
+                    'FloorName': '1st Floor',
+                    'IsActive': true,
+                  },
+                ]),
+              },
+            ]);
+          }
+          if (options.path.endsWith('/api/AdminConfig/ListRoomType')) {
+            return _jsonResponse([
+              {
+                'rowNo': 1,
+                'result': jsonEncode([
+                  {'RoomTypeId': 5, 'RoomType': '2-Sharing AC'},
+                ]),
+              },
+            ]);
+          }
+          return _jsonResponse([
+            {'rowNo': 0, 'result': 'ERROR|No room prices found'},
+          ]);
+        });
+
+        final remote = RoomsRemoteDataSource(dio: dio);
+        final repo = RoomsRepositoryImpl(remoteDataSource: remote);
+        final notifier = RoomsNotifier(repository: repo);
+
+        await notifier.loadBoard(propertyId: 7);
+
+        expect(notifier.state.errorMessage, isNull);
+        expect(notifier.state.hasLoaded, isTrue);
+        expect(notifier.state.rooms, isEmpty);
+        expect(notifier.state.lookups.floors.length, 2);
+        expect(
+          notifier.state.lookups.floors.map((f) => f.floorName).toList(),
+          ['Ground Floor', '1st Floor'],
+        );
+        expect(notifier.state.lookups.roomTypes.length, 1);
+
+        final ensured = await notifier.ensureLookupsLoaded(propertyId: 7);
+        expect(ensured.floors.length, 2);
+        expect(ensured.floors.first.floorId, 11);
+      },
+    );
   });
 }

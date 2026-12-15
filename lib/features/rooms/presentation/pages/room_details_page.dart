@@ -139,13 +139,25 @@ class _RoomDetailsPageState extends ConsumerState<RoomDetailsPage> {
     RoomItemDto room,
     RoomMasterLookupsDto lookups,
   ) async {
+    final freshLookups =
+        (propertyId > 0 && (lookups.floors.isEmpty || lookups.roomTypes.isEmpty))
+        ? await ref
+              .read(roomsNotifierProvider.notifier)
+              .ensureLookupsLoaded(propertyId: propertyId)
+        : lookups;
+    if (!mounted) return;
     final userId = ref.read(authNotifierProvider).user.userId;
     await showRoomEditorSheet(
       context: context,
       propertyId: propertyId,
-      lookups: lookups,
+      lookups: freshLookups,
       existingRoom: room,
       createdByUserId: userId,
+      onReloadLookups: propertyId > 0
+          ? () => ref
+                .read(roomsNotifierProvider.notifier)
+                .ensureLookupsLoaded(propertyId: propertyId, forceRefresh: true)
+          : null,
       onQuickCreateRoomType: (typeName) async {
         final res = await ref
             .read(roomsNotifierProvider.notifier)

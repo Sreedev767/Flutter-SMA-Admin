@@ -56,6 +56,15 @@ class _ManageRoomsBedsPageState extends ConsumerState<ManageRoomsBedsPage> {
       final active = ref.read(activePropertyIdProvider);
       if (active != targetId) {
         ref.read(activePropertyIdProvider.notifier).selectProperty(targetId);
+        return;
+      }
+      final roomsState = ref.read(roomsNotifierProvider);
+      if (roomsState.propertyId != targetId ||
+          (!roomsState.hasLoaded && !roomsState.isLoading) ||
+          roomsState.errorMessage != null) {
+        ref
+            .read(roomsNotifierProvider.notifier)
+            .loadBoard(propertyId: targetId);
       }
     });
   }
@@ -125,15 +134,22 @@ class _ManageRoomsBedsPageState extends ConsumerState<ManageRoomsBedsPage> {
     int propertyId,
     RoomsState roomsState,
   ) async {
+    final freshLookups = propertyId > 0
+        ? await ref
+              .read(roomsNotifierProvider.notifier)
+              .ensureLookupsLoaded(propertyId: propertyId)
+        : roomsState.lookups;
+    if (!mounted) return;
+    final latestState = ref.read(roomsNotifierProvider);
     final activeProperty = ref.read(activePropertyProvider);
     final subType = ref.read(activePropertySubTypeProvider);
     final userId = ref.read(authNotifierProvider).user.userId;
 
-    final existingFloorNames = roomsState.lookups.floors
+    final existingFloorNames = freshLookups.floors
         .map((f) => f.floorName)
         .where((n) => n.trim().isNotEmpty)
         .toList();
-    final existingCategories = roomsState.lookups.roomTypes
+    final existingCategories = freshLookups.roomTypes
         .map(
           (rt) => PropertyRoomCategory(
             categoryId: '${rt.roomTypeId}',
@@ -157,7 +173,7 @@ class _ManageRoomsBedsPageState extends ConsumerState<ManageRoomsBedsPage> {
           : 3,
       initialFloors: existingFloorNames,
       initialCategories: existingCategories,
-      floorsLocked: roomsState.rooms.isNotEmpty,
+      floorsLocked: latestState.rooms.isNotEmpty,
       onOpenRooms: () => _openAddRoomSheet(propertyId, ref.read(roomsNotifierProvider)),
       onOpenStaff: () => context.push('/staff'),
       onFloorsSaved: (floors) async {
@@ -227,35 +243,46 @@ class _ManageRoomsBedsPageState extends ConsumerState<ManageRoomsBedsPage> {
   }
 
   Future<void> _openAddRoomSheet(int propertyId, RoomsState state) async {
+    final freshLookups = propertyId > 0
+        ? await ref
+              .read(roomsNotifierProvider.notifier)
+              .ensureLookupsLoaded(propertyId: propertyId)
+        : state.lookups;
+    if (!mounted) return;
+    final latestState = ref.read(roomsNotifierProvider);
+
     final subscription = ref.read(propertySubscriptionProvider).valueOrNull;
     if (subscription != null &&
-        subscription.isAtRoomLimit(state.rooms.length)) {
+        subscription.isAtRoomLimit(latestState.rooms.length)) {
       final next = subscription.nextUpgradePlan;
       final nextHint = next != null && next.maxRooms != null
           ? ' Upgrade to ${next.planName} to unlock up to ${next.maxRooms} rooms.'
           : ' Upgrade your subscription plan to add more rooms.';
       await _openPlanComparison(
         subscription,
-        state,
+        latestState,
         blockedReason:
-            'Your ${subscription.planName} plan allows up to ${subscription.maxRooms} rooms (${state.rooms.length} already used).$nextHint',
+            'Your ${subscription.planName} plan allows up to ${subscription.maxRooms} rooms (${latestState.rooms.length} already used).$nextHint',
       );
       return;
     }
 
     final userId = ref.read(authNotifierProvider).user.userId;
     final propertyType = ref.read(activePropertyTypeProvider);
-    final existingNumbers = state.rooms
+    final existingNumbers = latestState.rooms
         .map((r) => r.roomNumber.trim().toLowerCase())
         .toSet();
 
     await showRoomEditorSheet(
       context: context,
       propertyId: propertyId,
-      lookups: state.lookups,
+      lookups: freshLookups,
       createdByUserId: userId,
       isHostelOrPg: propertyType.usesBedLevelOccupancy,
       existingRoomNumbers: existingNumbers,
+      onReloadLookups: () => ref
+          .read(roomsNotifierProvider.notifier)
+          .ensureLookupsLoaded(propertyId: propertyId, forceRefresh: true),
       onQuickCreateFloors: (floorNames) async {
         // Respect Phase 0.5 floor lock when rooms already exist.
         final current = ref.read(roomsNotifierProvider);

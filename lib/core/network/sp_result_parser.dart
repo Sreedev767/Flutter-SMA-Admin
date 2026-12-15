@@ -67,6 +67,41 @@ class SpResultParser {
     'Rows',
   ];
 
+  /// Dorm-Api `App_List*` / `App_Get*` read SPs return
+  /// `[{rowNo: 0, result: 'ERROR|No <entity> found'}]` when a query simply has
+  /// zero matching rows (e.g. a property with configured floors but 0 rooms yet).
+  ///
+  /// Explicitly excludes fail-closed security/billing sentinels
+  /// (`No active subscription found`, `No permissions found`,
+  /// `No pending payment found`) and real SQL/validation errors.
+  static final RegExp _emptyResultSentinelPattern = RegExp(
+    r'^no\s+(?!active\s+subscription\b)(?!permissions\b)(?!pending\s+payment\b)[a-z0-9/\-\s]+?\s+(?:found|pending(?:\s+for\s+[a-z\s]+)?)(?:\s+for\s+[a-z0-9\s\-]+)?\.?$',
+    caseSensitive: false,
+  );
+
+  /// Returns `true` when [raw] is a Dorm-Api read-SP "no rows found" sentinel
+  /// (such as `ERROR|No rooms found` or `ERROR|No floors found`) rather than an
+  /// actual server, SQL, permission, or validation failure.
+  static bool isEmptyResultResponse(dynamic raw) {
+    if (raw == null) return false;
+    if (raw is String) return _isEmptyResultSentinel(raw);
+    if (raw is List) {
+      return raw.length == 1 && isEmptyResultResponse(raw.first);
+    }
+    if (raw is Map && _isResultEnvelopeMap(raw)) {
+      final res = raw['result'] ?? raw['Result'];
+      return res is String && _isEmptyResultSentinel(res);
+    }
+    return false;
+  }
+
+  static bool _isEmptyResultSentinel(String value) {
+    final trimmed = value.trim();
+    if (!_isErrorString(trimmed)) return false;
+    final cleaned = _cleanPrefix(trimmed);
+    return _emptyResultSentinelPattern.hasMatch(cleaned);
+  }
+
   /// Throws a [FormatException] if [raw] encodes an explicit stored-procedure
   /// error (`ERROR|`, `ERROR:`, `FAILED|`, `FAIL|`, or `success: false`).
   ///
@@ -182,9 +217,14 @@ class SpResultParser {
   static dynamic extractData(
     dynamic responseData, {
     bool throwOnError = true,
+    bool treatEmptySentinelAsNull = true,
     String errorFallback = 'Server returned an error while loading data.',
   }) {
     if (responseData == null) return null;
+
+    if (treatEmptySentinelAsNull && isEmptyResultResponse(responseData)) {
+      return null;
+    }
 
     if (throwOnError) {
       assertNoSpError(responseData, fallbackMessage: errorFallback);

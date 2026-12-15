@@ -164,7 +164,8 @@ class RoomsNotifier extends StateNotifier<RoomsState> {
         !propertyChanged &&
         !reloadLookups &&
         state.hasLoaded &&
-        (state.lookups.floors.isNotEmpty || state.lookups.roomTypes.isNotEmpty);
+        state.lookups.floors.isNotEmpty &&
+        state.lookups.roomTypes.isNotEmpty;
 
     state = state.copyWith(
       propertyId: propertyId,
@@ -211,6 +212,66 @@ class RoomsNotifier extends StateNotifier<RoomsState> {
     _inFlightPropertyId = propertyId;
     _inFlightLoad = future;
     return future;
+  }
+
+  /// Guarantees that master lookups (floors, room types, bed types, fee types)
+  /// are freshly loaded for [propertyId] before opening the Add/Edit Room or
+  /// Property Setup sheets. Awaits any in-flight board load, retries
+  /// `getMasterLookups` if floors or room types are still empty, and falls back
+  /// to valid `floorId > 0` entries already present on loaded rooms.
+  Future<RoomMasterLookupsDto> ensureLookupsLoaded({
+    required int propertyId,
+    bool forceRefresh = false,
+  }) async {
+    if (propertyId <= 0) return state.lookups;
+
+    if (_inFlightLoad != null && _inFlightPropertyId == propertyId) {
+      await _inFlightLoad;
+      if (!mounted) return state.lookups;
+    }
+
+    if (state.propertyId != propertyId || !state.hasLoaded) {
+      await loadBoard(propertyId: propertyId, isRefresh: state.hasLoaded);
+      if (!mounted) return state.lookups;
+    }
+
+    if (forceRefresh ||
+        state.lookups.floors.isEmpty ||
+        state.lookups.roomTypes.isEmpty) {
+      try {
+        final fresh = await repository.getMasterLookups(propertyId: propertyId);
+        if (!mounted) return state.lookups;
+        final merged = RoomMasterLookupsDto(
+          floors: fresh.floors.isNotEmpty ? fresh.floors : state.lookups.floors,
+          roomTypes: fresh.roomTypes.isNotEmpty
+              ? fresh.roomTypes
+              : state.lookups.roomTypes,
+          bedTypes: fresh.bedTypes.isNotEmpty
+              ? fresh.bedTypes
+              : state.lookups.bedTypes,
+          roomPrices: fresh.roomPrices.isNotEmpty
+              ? fresh.roomPrices
+              : state.lookups.roomPrices,
+          feeTypes: fresh.feeTypes.isNotEmpty
+              ? fresh.feeTypes
+              : state.lookups.feeTypes,
+        );
+        state = state.copyWith(propertyId: propertyId, lookups: merged);
+        if (merged.floors.isNotEmpty) {
+          onFloorsLoaded?.call(propertyId, merged.floors.length);
+        }
+      } catch (_) {
+        // Keep any existing lookups; fall back to room-derived floor IDs below.
+      }
+    }
+
+    if (state.lookups.floors.isNotEmpty) return state.lookups;
+
+    final derivedFloors = state.effectiveFloors
+        .where((f) => f.floorId > 0)
+        .toList();
+    if (derivedFloors.isEmpty) return state.lookups;
+    return state.lookups.copyWith(floors: derivedFloors);
   }
 
   Future<String?> saveFloors({

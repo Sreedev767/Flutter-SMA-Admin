@@ -461,6 +461,7 @@ Future<void> showRoomEditorSheet({
   int createdByUserId = 0,
   bool isHostelOrPg = true,
   Set<String> existingRoomNumbers = const <String>{},
+  Future<RoomMasterLookupsDto?> Function()? onReloadLookups,
   Future<RoomMasterLookupsDto?> Function(List<String> floorNames)?
   onQuickCreateFloors,
   Future<({int? roomTypeId, RoomMasterLookupsDto? lookups, String? error})>
@@ -483,6 +484,7 @@ Future<void> showRoomEditorSheet({
       createdByUserId: createdByUserId,
       isHostelOrPg: isHostelOrPg,
       existingRoomNumbers: existingRoomNumbers,
+      onReloadLookups: onReloadLookups,
       onQuickCreateFloors: onQuickCreateFloors,
       onQuickCreateRoomType: onQuickCreateRoomType,
       onSave: onSave,
@@ -497,6 +499,7 @@ class _RoomEditorSheetBody extends StatefulWidget {
   final int createdByUserId;
   final bool isHostelOrPg;
   final Set<String> existingRoomNumbers;
+  final Future<RoomMasterLookupsDto?> Function()? onReloadLookups;
   final Future<RoomMasterLookupsDto?> Function(List<String> floorNames)?
   onQuickCreateFloors;
   final Future<({int? roomTypeId, RoomMasterLookupsDto? lookups, String? error})>
@@ -511,6 +514,7 @@ class _RoomEditorSheetBody extends StatefulWidget {
     required this.createdByUserId,
     required this.isHostelOrPg,
     required this.existingRoomNumbers,
+    this.onReloadLookups,
     this.onQuickCreateFloors,
     this.onQuickCreateRoomType,
     required this.onSave,
@@ -536,11 +540,49 @@ class _RoomEditorSheetBodyState extends State<_RoomEditorSheetBody> {
   late bool _isAttachedBathroom;
   bool _isSaving = false;
   bool _isCreatingFloor = false;
+  bool _isReloadingFloors = false;
   bool _isCreatingRoomType = false;
   bool _showInlineRoomTypeInput = false;
   String? _formError;
 
   bool get _isEdit => widget.existingRoom != null;
+
+  int? _resolveInitialFloorId(
+    RoomItemDto? existingRoom,
+    List<FloorDto> floors,
+  ) {
+    if (existingRoom?.floorId != null && existingRoom!.floorId! > 0) {
+      return existingRoom.floorId;
+    }
+    if (existingRoom != null && existingRoom.floorName.trim().isNotEmpty) {
+      final needle = existingRoom.floorName.trim().toLowerCase();
+      for (final f in floors) {
+        if (f.floorName.trim().toLowerCase() == needle && f.floorId > 0) {
+          return f.floorId;
+        }
+      }
+    }
+    return floors.isNotEmpty ? floors.first.floorId : null;
+  }
+
+  int? _resolveInitialRoomTypeId(
+    RoomItemDto? existingRoom,
+    List<RoomTypeDto> roomTypes,
+  ) {
+    if (existingRoom?.roomTypeId != null && existingRoom!.roomTypeId! > 0) {
+      return existingRoom.roomTypeId;
+    }
+    if (existingRoom != null && existingRoom.roomTypeName.trim().isNotEmpty) {
+      final needle = existingRoom.roomTypeName.trim().toLowerCase();
+      for (final rt in roomTypes) {
+        if (rt.roomTypeName.trim().toLowerCase() == needle &&
+            rt.roomTypeId > 0) {
+          return rt.roomTypeId;
+        }
+      }
+    }
+    return roomTypes.isNotEmpty ? roomTypes.first.roomTypeId : null;
+  }
 
   @override
   void initState() {
@@ -565,16 +607,14 @@ class _RoomEditorSheetBodyState extends State<_RoomEditorSheetBody> {
     _quickFloorCtrl = TextEditingController(text: 'Ground Floor');
 
     _currentLookups = widget.lookups;
-    _selectedFloorId =
-        existingRoom?.floorId ??
-        (_currentLookups.floors.isNotEmpty
-            ? _currentLookups.floors.first.floorId
-            : null);
-    _selectedRoomTypeId =
-        existingRoom?.roomTypeId ??
-        (_currentLookups.roomTypes.isNotEmpty
-            ? _currentLookups.roomTypes.first.roomTypeId
-            : null);
+    _selectedFloorId = _resolveInitialFloorId(
+      existingRoom,
+      _currentLookups.floors,
+    );
+    _selectedRoomTypeId = _resolveInitialRoomTypeId(
+      existingRoom,
+      _currentLookups.roomTypes,
+    );
     _isAc = existingRoom?.isAc ?? false;
     _isAttachedBathroom = existingRoom?.isAttachedBathroom ?? false;
   }
@@ -731,9 +771,54 @@ class _RoomEditorSheetBodyState extends State<_RoomEditorSheetBody> {
 
         // Floor Selection (Required by App_ListRooms INNER JOIN Floors)
         const SizedBox(height: DesignSpacing.s16),
-        Text(
-          'Floor *',
-          style: t.labelCompact.copyWith(color: c.textSecondary),
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Text(
+              'Floor *',
+              style: t.labelCompact.copyWith(color: c.textSecondary),
+            ),
+            if (widget.onReloadLookups != null)
+              AppButton(
+                label: 'Refresh Floors',
+                variant: AppButtonVariant.text,
+                size: AppButtonSize.compact,
+                leadingIcon: CupertinoIcons.refresh,
+                isLoading: _isReloadingFloors,
+                onPressed: _isReloadingFloors
+                    ? null
+                    : () async {
+                        setState(() {
+                          _isReloadingFloors = true;
+                          _formError = null;
+                        });
+                        final fresh = await widget.onReloadLookups!();
+                        if (!mounted) return;
+                        setState(() {
+                          _isReloadingFloors = false;
+                          if (fresh != null) {
+                            _currentLookups = fresh;
+                            if ((_selectedFloorId == null ||
+                                    _selectedFloorId! <= 0) &&
+                                fresh.floors.isNotEmpty) {
+                              _selectedFloorId = _resolveInitialFloorId(
+                                widget.existingRoom,
+                                fresh.floors,
+                              );
+                            }
+                            if ((_selectedRoomTypeId == null ||
+                                    _selectedRoomTypeId! <= 0) &&
+                                fresh.roomTypes.isNotEmpty) {
+                              _selectedRoomTypeId = _resolveInitialRoomTypeId(
+                                widget.existingRoom,
+                                fresh.roomTypes,
+                              );
+                            }
+                          }
+                        });
+                      },
+              ),
+          ],
         ),
         const SizedBox(height: DesignSpacing.s8),
         if (_currentLookups.floors.isNotEmpty)

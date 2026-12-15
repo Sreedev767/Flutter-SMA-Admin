@@ -104,20 +104,31 @@ class _DashboardPageState extends ConsumerState<DashboardPage> {
     return '₹${amount.round()}';
   }
 
-  void _openSetupHub({
+  Future<void> _openSetupHub({
     required AccessiblePropertyItem? activeProperty,
     required PropertySubType subType,
     required String fallbackName,
-  }) {
+  }) async {
     final propertyId =
         activeProperty?.propertyId ?? ref.read(activePropertyIdProvider) ?? 0;
     final userId = ref.read(authNotifierProvider).user.userId;
+    final initialRoomsState = ref.read(roomsNotifierProvider);
+    final freshLookups =
+        (propertyId > 0 &&
+            (initialRoomsState.propertyId != propertyId ||
+                !initialRoomsState.hasLoaded ||
+                initialRoomsState.lookups.floors.isEmpty))
+        ? await ref
+              .read(roomsNotifierProvider.notifier)
+              .ensureLookupsLoaded(propertyId: propertyId)
+        : initialRoomsState.lookups;
+    if (!mounted) return;
     final roomsState = ref.read(roomsNotifierProvider);
-    final existingFloorNames = roomsState.lookups.floors
+    final existingFloorNames = freshLookups.floors
         .map((f) => f.floorName)
         .where((n) => n.trim().isNotEmpty)
         .toList();
-    final existingCategories = roomsState.lookups.roomTypes
+    final existingCategories = freshLookups.roomTypes
         .map(
           (rt) => PropertyRoomCategory(
             categoryId: '${rt.roomTypeId}',
