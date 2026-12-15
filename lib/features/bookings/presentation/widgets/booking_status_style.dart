@@ -1,10 +1,24 @@
 import 'package:flutter/cupertino.dart';
 
-import '../../../../core/design_system/design_system.dart';
+import '../../../../core/design/design.dart';
 import '../../infrastructure/dtos/booking_dtos.dart';
 
-/// Semantic Apple HIG visual tokens for each [BookingStatus].
+/// Maps [BookingStatus] onto the canonical [DormInStatus] palette.
+extension BookingStatusDesignX on BookingStatus {
+  DormInStatus get dormInStatus => switch (this) {
+    BookingStatus.active => DormInStatus.paid,
+    BookingStatus.upcoming => DormInStatus.occupied,
+    BookingStatus.notice => DormInStatus.notice,
+    BookingStatus.checkedOut => DormInStatus.maintenance,
+    BookingStatus.cancelled => DormInStatus.overdue,
+  };
+}
+
+/// Semantic visual tokens for each [BookingStatus], sourced strictly from
+/// [DesignColorTokens].
 class BookingStatusStyle {
+  final DormInStatus dormInStatus;
+  final Color foreground;
   final Color accent;
   final Color surfaceTint;
   final Color borderTint;
@@ -12,6 +26,8 @@ class BookingStatusStyle {
   final String label;
 
   const BookingStatusStyle({
+    required this.dormInStatus,
+    required this.foreground,
     required this.accent,
     required this.surfaceTint,
     required this.borderTint,
@@ -19,13 +35,16 @@ class BookingStatusStyle {
     required this.label,
   });
 
-  static BookingStatusStyle of(BookingStatus status, {required bool isDark}) {
-    final accent = switch (status) {
-      BookingStatus.active => const Color(0xFF34C759),
-      BookingStatus.upcoming => AppColors.appleBlue,
-      BookingStatus.notice => const Color(0xFFFF9F0A),
-      BookingStatus.checkedOut => const Color(0xFF8E8E93),
-      BookingStatus.cancelled => AppColors.appleRed,
+  static BookingStatusStyle fromTokens(
+    BookingStatus status,
+    DesignColorTokens colors,
+  ) {
+    final token = switch (status) {
+      BookingStatus.active => colors.statusPaid,
+      BookingStatus.upcoming => colors.info,
+      BookingStatus.notice => colors.statusNotice,
+      BookingStatus.checkedOut => colors.statusMaintenance,
+      BookingStatus.cancelled => colors.danger,
     };
     final icon = switch (status) {
       BookingStatus.active => CupertinoIcons.checkmark_seal_fill,
@@ -35,11 +54,21 @@ class BookingStatusStyle {
       BookingStatus.cancelled => CupertinoIcons.xmark_circle_fill,
     };
     return BookingStatusStyle(
-      accent: accent,
-      surfaceTint: accent.withValues(alpha: isDark ? 0.18 : 0.10),
-      borderTint: accent.withValues(alpha: isDark ? 0.38 : 0.25),
+      dormInStatus: status.dormInStatus,
+      foreground: token.foreground,
+      accent: token.accent,
+      surfaceTint: token.background,
+      borderTint: token.border,
       icon: icon,
       label: status.label,
+    );
+  }
+
+  /// Backwards-compatible factory delegating to canonical tokens.
+  static BookingStatusStyle of(BookingStatus status, {required bool isDark}) {
+    return fromTokens(
+      status,
+      isDark ? DesignColorTokens.dark() : DesignColorTokens.light(),
     );
   }
 }

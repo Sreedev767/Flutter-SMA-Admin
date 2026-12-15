@@ -1,13 +1,12 @@
 import 'package:flutter/cupertino.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
-import '../../../../core/design_system/design_system.dart';
+import '../../../../core/design/design.dart';
 import '../../../../core/validation/domain/form_validators.dart';
 import '../../application/bookings_notifier.dart';
 import '../../infrastructure/dtos/booking_dtos.dart';
 
-/// Opens an Apple HIG G2 bottom sheet to extend a resident's stay via
+/// Opens a canonical [BottomSheetScaffold] to extend a resident's stay via
 /// `BookingExtensionCheck` + `BookingExtensionConfirm`.
 Future<bool?> showExtendStaySheet({
   required BuildContext context,
@@ -18,11 +17,11 @@ Future<bool?> showExtendStaySheet({
   )
   onConfirmExtend,
 }) {
-  return showIosG2BottomSheet<bool>(
+  return showDesignBottomSheet<bool>(
     context: context,
     title: 'Extend Stay',
     subtitle: '${booking.tenantName} · ${booking.roomBedLabel}',
-    builder: (sheetContext) {
+    bodyBuilder: (sheetContext) {
       return _ExtendStayContent(
         booking: booking,
         propertyId: propertyId,
@@ -51,6 +50,7 @@ class _ExtendStayContent extends StatefulWidget {
 }
 
 class _ExtendStayContentState extends State<_ExtendStayContent> {
+  late DateTime _referenceDate;
   late DateTime _selectedDate;
   late TextEditingController _rentController;
   final TextEditingController _notesController = TextEditingController();
@@ -61,10 +61,11 @@ class _ExtendStayContentState extends State<_ExtendStayContent> {
   void initState() {
     super.initState();
     final parsedOut = DateTime.tryParse(widget.booking.checkOutDate);
-    final base = parsedOut != null && parsedOut.isAfter(DateTime.now())
+    final now = DateTime.now();
+    _referenceDate = parsedOut != null && parsedOut.isAfter(now)
         ? parsedOut
-        : DateTime.now();
-    _selectedDate = base.add(const Duration(days: 30));
+        : now;
+    _selectedDate = DatePresetPicker.addOneMonth(_referenceDate);
     _rentController = TextEditingController(
       text: widget.booking.monthlyRent > 0
           ? widget.booking.monthlyRent.round().toString()
@@ -77,67 +78,6 @@ class _ExtendStayContentState extends State<_ExtendStayContent> {
     _rentController.dispose();
     _notesController.dispose();
     super.dispose();
-  }
-
-  String _formatDate(DateTime dt) {
-    const months = [
-      'Jan',
-      'Feb',
-      'Mar',
-      'Apr',
-      'May',
-      'Jun',
-      'Jul',
-      'Aug',
-      'Sep',
-      'Oct',
-      'Nov',
-      'Dec',
-    ];
-    return '${dt.day.toString().padLeft(2, '0')} ${months[dt.month - 1]} ${dt.year}';
-  }
-
-  Future<void> _pickDate() async {
-    HapticFeedback.selectionClick();
-    await showCupertinoModalPopup<void>(
-      context: context,
-      builder: (popupCtx) {
-        final isDark = Theme.of(context).brightness == Brightness.dark;
-        return Container(
-          height: 280,
-          color: isDark ? AppColors.darkSurface : AppColors.lightSurface,
-          child: Column(
-            children: [
-              Row(
-                mainAxisAlignment: MainAxisAlignment.end,
-                children: [
-                  CupertinoButton(
-                    child: const Text(
-                      'Done',
-                      style: TextStyle(
-                        color: AppColors.brandRose,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                    onPressed: () => Navigator.of(popupCtx).pop(),
-                  ),
-                ],
-              ),
-              Expanded(
-                child: CupertinoDatePicker(
-                  mode: CupertinoDatePickerMode.date,
-                  minimumDate: DateTime.now(),
-                  initialDateTime: _selectedDate,
-                  onDateTimeChanged: (dt) {
-                    setState(() => _selectedDate = dt);
-                  },
-                ),
-              ),
-            ],
-          ),
-        );
-      },
-    );
   }
 
   Future<void> _submit() async {
@@ -191,101 +131,68 @@ class _ExtendStayContentState extends State<_ExtendStayContent> {
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final textPrimary = isDark
-        ? AppColors.darkTextPrimary
-        : AppColors.lightTextPrimary;
-    final textSecondary = isDark
-        ? AppColors.darkTextSecondary
-        : AppColors.lightTextSecondary;
+    final c = context.designColors;
+    final t = context.designText;
 
-    return SingleChildScrollView(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          if (_errorMessage != null) ...[
-            Container(
-              padding: const EdgeInsets.all(12),
-              decoration: AppShapes.decoration(
-                color: AppColors.appleRed.withValues(alpha: isDark ? 0.2 : 0.1),
-                radius: AppShapes.chipRadius,
-                borderColor: AppColors.appleRed.withValues(alpha: 0.4),
-              ),
-              child: Text(
-                _errorMessage!,
-                style: TextStyle(fontSize: 13, color: textPrimary),
-              ),
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (_errorMessage != null) ...[
+          Container(
+            padding: const EdgeInsets.all(DesignSpacing.s12),
+            decoration: DesignRadii.decoration(
+              color: c.danger.background,
+              radius: DesignRadii.chip,
+              borderColor: c.danger.border,
             ),
-            const SizedBox(height: 12),
-          ],
-          IosG2Card(
-            onTap: _pickDate,
-            backgroundColor: isDark
-                ? AppColors.darkElevatedSurface
-                : AppColors.lightBackground,
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-            child: Row(
-              children: [
-                const Icon(
-                  CupertinoIcons.calendar_badge_plus,
-                  color: AppColors.brandRose,
-                  size: 20,
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'New Check-Out Date',
-                        style: TextStyle(fontSize: 12, color: textSecondary),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        _formatDate(_selectedDate),
-                        style: TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.w700,
-                          color: textPrimary,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                Icon(
-                  CupertinoIcons.chevron_right,
-                  size: 16,
-                  color: textSecondary,
-                ),
-              ],
+            child: Text(
+              _errorMessage!,
+              style: t.labelCompact.copyWith(color: c.danger.foreground),
             ),
           ),
-          const SizedBox(height: 12),
-          IosG2TextField(
-            controller: _rentController,
-            label: 'Monthly Rent (₹)',
-            hintText: '8500',
-            prefixIcon: CupertinoIcons.money_dollar_circle,
-            keyboardType: TextInputType.number,
-          ),
-          const SizedBox(height: 12),
-          IosG2TextField(
-            controller: _notesController,
-            label: 'Notes (Optional)',
-            hintText: 'Extension remarks',
-            prefixIcon: CupertinoIcons.text_alignleft,
-            maxLength: FormValidators.maxNotesLength,
-          ),
-          const SizedBox(height: 18),
-          IosG2Button(
-            label: 'Confirm Stay Extension',
-            leadingIcon: CupertinoIcons.checkmark_circle_fill,
-            isLoading: _isSubmitting,
-            onPressed: _isSubmitting ? null : _submit,
-          ),
+          const SizedBox(height: DesignSpacing.s12),
         ],
-      ),
+        AppCard(
+          backgroundColor: c.surfaceSecondary,
+          padding: const EdgeInsets.all(DesignSpacing.s12),
+          radius: DesignRadii.tile,
+          child: DatePresetPicker(
+            label: 'New Check-Out Date',
+            selectedDate: _selectedDate,
+            referenceDate: _referenceDate,
+            firstDate: DateTime.now(),
+            onDateChanged: (dt) {
+              setState(() => _selectedDate = dt);
+            },
+          ),
+        ),
+        const SizedBox(height: DesignSpacing.s12),
+        AppTextField(
+          controller: _rentController,
+          label: 'Monthly Rent (₹)',
+          hintText: '8500',
+          prefixIcon: CupertinoIcons.money_dollar_circle,
+          keyboardType: TextInputType.number,
+        ),
+        const SizedBox(height: DesignSpacing.s12),
+        AppTextField(
+          controller: _notesController,
+          label: 'Notes (Optional)',
+          hintText: 'Extension remarks',
+          prefixIcon: CupertinoIcons.text_alignleft,
+          maxLength: FormValidators.maxNotesLength,
+          showCharacterCounter: true,
+        ),
+        const SizedBox(height: DesignSpacing.s16),
+        AppButton(
+          label: 'Confirm Stay Extension',
+          leadingIcon: CupertinoIcons.checkmark_circle_fill,
+          isLoading: _isSubmitting,
+          expand: true,
+          onPressed: _isSubmitting ? null : _submit,
+        ),
+      ],
     );
   }
 }

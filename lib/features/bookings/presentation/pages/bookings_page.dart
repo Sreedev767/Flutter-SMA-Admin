@@ -6,7 +6,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../../../core/adaptive/domain/entities/adaptive_enums.dart';
 import '../../../../core/connectivity/connectivity_guard.dart';
-import '../../../../core/design_system/design_system.dart';
+import '../../../../core/design/design.dart';
 import '../../../../core/security/permissions/permission_gate.dart';
 import '../../../../core/security/permissions/permissions_provider.dart';
 import '../../../../core/security/permissions/user_permissions_model.dart';
@@ -62,7 +62,7 @@ enum BookingsRouteView {
   }
 }
 
-/// Ultra-Premium Apple HIG Bookings Hub (`/bookings`).
+/// Canonical Bookings Hub (`/bookings`).
 /// Live-wired to `.NET C#` Booking endpoints scoped strictly to
 /// `activePropertyIdProvider`.
 class BookingsPage extends ConsumerStatefulWidget {
@@ -172,11 +172,12 @@ class _BookingsPageState extends ConsumerState<BookingsPage> {
 
   void _showSnack(String message, {bool isError = false}) {
     if (!mounted) return;
+    final c = context.designColors;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(message),
         behavior: SnackBarBehavior.floating,
-        backgroundColor: isError ? AppColors.appleRed : AppColors.appleGreen,
+        backgroundColor: isError ? c.danger.accent : c.success.accent,
       ),
     );
   }
@@ -221,7 +222,7 @@ class _BookingsPageState extends ConsumerState<BookingsPage> {
           _openCheckoutSheet(match, propertyId);
         } else {
           _showSnack(
-            'No active booking found for the selected bed.',
+            'No active booking found for the selected unit.',
             isError: true,
           );
         }
@@ -256,9 +257,9 @@ class _BookingsPageState extends ConsumerState<BookingsPage> {
     await showCupertinoDialog<void>(
       context: context,
       builder: (dialogCtx) => CupertinoAlertDialog(
-        title: const Text('Bed Already Occupied'),
+        title: const Text('Unit Already Occupied'),
         content: Padding(
-          padding: const EdgeInsets.only(top: 6),
+          padding: const EdgeInsets.only(top: DesignSpacing.s8),
           child: Text(message),
         ),
         actions: [
@@ -353,21 +354,22 @@ class _BookingsPageState extends ConsumerState<BookingsPage> {
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final canvasBg = isDark
-        ? AppColors.darkBackground
-        : AppColors.lightBackground;
-    final textPrimary = isDark
-        ? AppColors.darkTextPrimary
-        : AppColors.lightTextPrimary;
-    final textSecondary = isDark
-        ? AppColors.darkTextSecondary
-        : AppColors.lightTextSecondary;
+    final c = context.designColors;
+    final t = context.designText;
 
     final propertyId = ref.watch(activePropertyIdProvider);
     final propertyType = ref.watch(activePropertyTypeProvider);
     final permissionsAsync = ref.watch(permissionsProvider);
     final state = ref.watch(bookingsNotifierProvider);
+    final perms = permissionsAsync.valueOrNull;
+    final canCreateBooking =
+        perms != null &&
+        (perms.isOwner ||
+            perms.hasMenuPermission(
+              'booking',
+              action: PermissionActionType.create,
+            ));
+
     final pageTitle = switch (propertyType) {
       PropertyType.hostel => 'Bookings',
       PropertyType.hotel => 'Hotel Bookings',
@@ -377,6 +379,19 @@ class _BookingsPageState extends ConsumerState<BookingsPage> {
       PropertyType.hostel => '+ Check-In',
       PropertyType.hotel => '+ Book Room',
       PropertyType.stay => '+ Book Stay',
+    };
+    final emptyActionLabel = switch (propertyType) {
+      PropertyType.hostel => 'New Resident Check-In',
+      PropertyType.hotel => 'New Room Booking',
+      PropertyType.stay => 'New Stay Booking',
+    };
+    final emptyMessage = switch (propertyType) {
+      PropertyType.hostel =>
+        'Start a 3-step resident check-in to allocate a bed with digital KYC.',
+      PropertyType.hotel =>
+        'Start a 3-step room booking to assign a room with digital KYC.',
+      PropertyType.stay =>
+        'Start a 3-step stay booking to reserve a unit with digital KYC.',
     };
     final searchHint = switch (propertyType) {
       PropertyType.hostel => 'Search resident, phone, room, or bed...',
@@ -395,347 +410,360 @@ class _BookingsPageState extends ConsumerState<BookingsPage> {
 
     final filtered = state.filteredBookings;
 
-    final headerSurface = isDark ? AppColors.darkSurface : Colors.white;
-    final headerBorder = isDark
-        ? AppColors.darkSeparator
-        : const Color(0xFFE2E8F0);
-
     return ConnectivityGuard(
+      customSkeleton: SingleChildScrollView(
+        child: MaxWidthContainer.data(
+          padding: const EdgeInsets.all(DesignSpacing.s16),
+          child: Column(
+            children: [
+              OfflineState(onRetry: _refresh),
+              const SizedBox(height: DesignSpacing.s16),
+              const BookingsSkeletonLoader(),
+            ],
+          ),
+        ),
+      ),
       child: Scaffold(
-        backgroundColor: canvasBg,
+        backgroundColor: c.background,
         body: Column(
           children: [
-            Container(
-              color: headerSurface,
-              height: MediaQuery.of(context).padding.top,
+            TopLevelHeader(
+              title: pageTitle,
+              subtitle:
+                  '${state.bookings.length} total · ${state.countForStatus(BookingStatus.active)} active stays',
+              actions: [
+                PermissionGate(
+                  menuKey: 'booking',
+                  action: PermissionActionType.create,
+                  hideWhenLocked: true,
+                  child: AppButton(
+                    key: const Key('bookings_add_checkin_button'),
+                    label: ctaLabel,
+                    leadingIcon: CupertinoIcons.person_badge_plus,
+                    size: AppButtonSize.compact,
+                    onPressed: () => context.push('/bookings/check-in'),
+                  ),
+                ),
+              ],
             ),
             Expanded(
-              child: CustomScrollView(
-                physics: const AlwaysScrollableScrollPhysics(
-                  parent: BouncingScrollPhysics(),
-                ),
-                slivers: [
-                  CupertinoSliverRefreshControl(onRefresh: _refresh),
-                  SliverToBoxAdapter(
-                    child: Container(
-                      padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
-                      decoration: BoxDecoration(
-                        color: headerSurface,
-                        border: Border(
-                          bottom: BorderSide(color: headerBorder, width: 1),
-                        ),
+              child: permissionsAsync.hasError
+                  ? MaxWidthContainer.data(
+                      padding: const EdgeInsets.all(DesignSpacing.s16),
+                      child: PermissionDeniedState(
+                        title: 'Access Restricted',
+                        message:
+                            'Unable to verify your permissions for bookings. Please refresh and try again.',
+                        onRetry: () => ref.invalidate(permissionsProvider),
                       ),
-                      child: Row(
-                        children: [
-                          Expanded(
+                    )
+                  : CustomScrollView(
+                      physics: const AlwaysScrollableScrollPhysics(
+                        parent: BouncingScrollPhysics(),
+                      ),
+                      slivers: [
+                        CupertinoSliverRefreshControl(onRefresh: _refresh),
+                        if (widget.showSegmentBar)
+                          const SliverToBoxAdapter(
+                            child: BookingsSegmentBar(
+                              activeView: BookingsRouteView.list,
+                            ),
+                          ),
+                        SliverToBoxAdapter(
+                          child: MaxWidthContainer.data(
+                            padding: const EdgeInsets.fromLTRB(
+                              DesignSpacing.s16,
+                              DesignSpacing.s12,
+                              DesignSpacing.s16,
+                              DesignSpacing.s8,
+                            ),
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                Text(
-                                  pageTitle,
-                                  style: TextStyle(
-                                    fontSize: 24,
-                                    fontWeight: FontWeight.w800,
-                                    letterSpacing: -0.6,
-                                    color: textPrimary,
-                                  ),
+                                AppTextField(
+                                  key: const Key('bookings_search_field'),
+                                  controller: _searchController,
+                                  hintText: searchHint,
+                                  prefixIcon: CupertinoIcons.search,
+                                  showClearButton: true,
+                                  onChanged: (value) {
+                                    ref
+                                        .read(bookingsNotifierProvider.notifier)
+                                        .setSearchQuery(value);
+                                  },
+                                  onCleared: () {
+                                    ref
+                                        .read(bookingsNotifierProvider.notifier)
+                                        .setSearchQuery('');
+                                  },
                                 ),
-                                const SizedBox(height: 2),
-                                Text(
-                                  '${state.bookings.length} total · ${state.countForStatus(BookingStatus.active)} active stays',
-                                  style: TextStyle(
-                                    fontSize: 12.5,
-                                    color: textSecondary,
+                                const SizedBox(height: DesignSpacing.s12),
+                                SizedBox(
+                                  height: 50,
+                                  child: ListView.separated(
+                                    scrollDirection: Axis.horizontal,
+                                    itemCount: BookingStatus.values.length,
+                                    separatorBuilder: (_, _) => const SizedBox(
+                                      width: DesignSpacing.s8,
+                                    ),
+                                    itemBuilder: (context, index) {
+                                      final status =
+                                          BookingStatus.values[index];
+                                      final selected =
+                                          state.selectedStatus == status;
+                                      final count = state.countForStatus(
+                                        status,
+                                      );
+                                      final style =
+                                          BookingStatusStyle.fromTokens(
+                                            status,
+                                            c,
+                                          );
+                                      final shape = DesignRadii.chipShape(
+                                        side: selected
+                                            ? BorderSide.none
+                                            : BorderSide(
+                                                color: c.border,
+                                                width: 1,
+                                              ),
+                                      );
+
+                                      return Semantics(
+                                        button: true,
+                                        selected: selected,
+                                        label:
+                                            '${status.label} bookings, $count',
+                                        child: Center(
+                                          child: DecoratedBox(
+                                            decoration: ShapeDecoration(
+                                              color: selected
+                                                  ? null
+                                                  : c.surface,
+                                              gradient: selected
+                                                  ? c.brandGradient
+                                                  : null,
+                                              shape: shape,
+                                            ),
+                                            child: Material(
+                                              type: MaterialType.transparency,
+                                              shape: shape,
+                                              clipBehavior: Clip.antiAlias,
+                                              child: InkWell(
+                                                customBorder: shape,
+                                                hoverColor: selected
+                                                    ? c.onBrand.withValues(
+                                                        alpha: 0.12,
+                                                      )
+                                                    : c.interactiveHover,
+                                                onTap: () {
+                                                  HapticFeedback.selectionClick();
+                                                  ref
+                                                      .read(
+                                                        bookingsNotifierProvider
+                                                            .notifier,
+                                                      )
+                                                      .selectStatus(status);
+                                                },
+                                                child: ConstrainedBox(
+                                                  constraints:
+                                                      const BoxConstraints(
+                                                        minHeight: DesignSpacing
+                                                            .minTouchTarget,
+                                                      ),
+                                                  child: Padding(
+                                                    padding:
+                                                        const EdgeInsets.symmetric(
+                                                          horizontal:
+                                                              DesignSpacing.s12,
+                                                          vertical:
+                                                              DesignSpacing.s8,
+                                                        ),
+                                                    child: Row(
+                                                      mainAxisSize:
+                                                          MainAxisSize.min,
+                                                      children: [
+                                                        Icon(
+                                                          style.icon,
+                                                          size: 14,
+                                                          color: selected
+                                                              ? c.onBrand
+                                                              : style
+                                                                    .foreground,
+                                                        ),
+                                                        const SizedBox(
+                                                          width:
+                                                              DesignSpacing.s8,
+                                                        ),
+                                                        Text(
+                                                          status.label,
+                                                          style: t.labelCompact
+                                                              .copyWith(
+                                                                color: selected
+                                                                    ? c.onBrand
+                                                                    : c.textPrimary,
+                                                              ),
+                                                        ),
+                                                        const SizedBox(
+                                                          width:
+                                                              DesignSpacing.s8,
+                                                        ),
+                                                        Container(
+                                                          padding:
+                                                              const EdgeInsets.symmetric(
+                                                                horizontal: 6,
+                                                                vertical: 2,
+                                                              ),
+                                                          decoration:
+                                                              BoxDecoration(
+                                                                color: selected
+                                                                    ? c.onBrand
+                                                                          .withValues(
+                                                                            alpha:
+                                                                                0.22,
+                                                                          )
+                                                                    : style
+                                                                          .surfaceTint,
+                                                                borderRadius:
+                                                                    BorderRadius.circular(
+                                                                      8,
+                                                                    ),
+                                                              ),
+                                                          child: Text(
+                                                            '$count',
+                                                            style: t.caption
+                                                                .copyWith(
+                                                                  fontWeight:
+                                                                      FontWeight
+                                                                          .w700,
+                                                                  color:
+                                                                      selected
+                                                                      ? c.onBrand
+                                                                      : style
+                                                                            .foreground,
+                                                                )
+                                                                .tabular,
+                                                          ),
+                                                        ),
+                                                      ],
+                                                    ),
+                                                  ),
+                                                ),
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                      );
+                                    },
                                   ),
                                 ),
                               ],
                             ),
                           ),
-                          PermissionGate(
-                            menuKey: 'booking',
-                            action: PermissionActionType.create,
-                            hideWhenLocked: true,
-                            child: IosG2Button(
-                              key: const Key('bookings_add_checkin_button'),
-                              label: ctaLabel,
-                              leadingIcon: CupertinoIcons.person_badge_plus,
-                              expand: false,
-                              height: 40,
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 13,
-                              ),
-                              onPressed: () =>
-                                  context.push('/bookings/check-in'),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                  if (widget.showSegmentBar)
-                    const SliverToBoxAdapter(
-                      child: BookingsSegmentBar(
-                        activeView: BookingsRouteView.list,
-                      ),
-                    ),
-                  SliverPadding(
-                    padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
-                    sliver: SliverToBoxAdapter(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                      IosG2TextField(
-                        key: const Key('bookings_search_field'),
-                        controller: _searchController,
-                        hintText: searchHint,
-                        prefixIcon: CupertinoIcons.search,
-                        suffixIcon: _searchController.text.isNotEmpty
-                            ? IconButton(
-                                icon: Icon(
-                                  CupertinoIcons.xmark_circle_fill,
-                                  size: 18,
-                                  color: textSecondary,
-                                ),
-                                onPressed: () {
-                                  _searchController.clear();
-                                  ref
-                                      .read(bookingsNotifierProvider.notifier)
-                                      .setSearchQuery('');
-                                  setState(() {});
-                                },
-                              )
-                            : null,
-                        onChanged: (value) {
-                          ref
-                              .read(bookingsNotifierProvider.notifier)
-                              .setSearchQuery(value);
-                          setState(() {});
-                        },
-                      ),
-                      const SizedBox(height: 14),
-                      SizedBox(
-                        height: 40,
-                        child: ListView.separated(
-                          scrollDirection: Axis.horizontal,
-                          itemCount: BookingStatus.values.length,
-                          separatorBuilder: (_, _) => const SizedBox(width: 8),
-                          itemBuilder: (context, index) {
-                            final status = BookingStatus.values[index];
-                            final selected = state.selectedStatus == status;
-                            final count = state.countForStatus(status);
-                            final style = BookingStatusStyle.of(
-                              status,
-                              isDark: isDark,
-                            );
-
-                            return GestureDetector(
-                              onTap: () {
-                                HapticFeedback.selectionClick();
-                                ref
-                                    .read(bookingsNotifierProvider.notifier)
-                                    .selectStatus(status);
-                              },
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 14,
-                                  vertical: 8,
-                                ),
-                                decoration: AppShapes.decoration(
-                                  color: selected
-                                      ? AppColors.brandRose
-                                      : (isDark
-                                            ? AppColors.darkSurface
-                                            : AppColors.lightSurface),
-                                  gradient: selected
-                                      ? AppColors.brandRoseGradient
-                                      : null,
-                                  radius: AppShapes.chipRadius,
-                                  borderColor: selected
-                                      ? null
-                                      : (isDark
-                                            ? AppColors.darkSeparator
-                                            : AppColors.lightGroupedSeparator),
-                                ),
-                                child: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Icon(
-                                      style.icon,
-                                      size: 14,
-                                      color: selected
-                                          ? Colors.white
-                                          : style.accent,
-                                    ),
-                                    const SizedBox(width: 6),
-                                    Text(
-                                      status.label,
-                                      style: TextStyle(
-                                        fontSize: 13,
-                                        fontWeight: FontWeight.w600,
-                                        color: selected
-                                            ? Colors.white
-                                            : textPrimary,
-                                      ),
-                                    ),
-                                    const SizedBox(width: 6),
-                                    Container(
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 6,
-                                        vertical: 1,
-                                      ),
-                                      decoration: BoxDecoration(
-                                        color: selected
-                                            ? Colors.white.withValues(
-                                                alpha: 0.22,
-                                              )
-                                            : style.surfaceTint,
-                                        borderRadius: BorderRadius.circular(8),
-                                      ),
-                                      child: Text(
-                                        '$count',
-                                        style: TextStyle(
-                                          fontSize: 11.5,
-                                          fontWeight: FontWeight.w700,
-                                          color: selected
-                                              ? Colors.white
-                                              : style.accent,
-                                        ),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            );
-                          },
                         ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-              if (state.errorMessage != null && state.bookings.isEmpty)
-                SliverPadding(
-                  padding: const EdgeInsets.symmetric(horizontal: 16),
-                  sliver: SliverToBoxAdapter(
-                    child: IosG2Card(
-                      child: Column(
-                        children: [
-                          const Icon(
-                            CupertinoIcons.exclamationmark_circle,
-                            color: AppColors.appleRed,
-                            size: 36,
+                        if (state.errorMessage != null &&
+                            state.bookings.isEmpty)
+                          SliverToBoxAdapter(
+                            child: MaxWidthContainer.data(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: DesignSpacing.s16,
+                                vertical: DesignSpacing.s8,
+                              ),
+                              child: ErrorState(
+                                title: 'Could not load bookings',
+                                message: state.errorMessage!,
+                                retryLabel: 'Retry',
+                                onRetry: _refresh,
+                              ),
+                            ),
+                          )
+                        else if (state.isLoading && !state.hasLoaded)
+                          const SliverToBoxAdapter(
+                            child: MaxWidthContainer.data(
+                              padding: EdgeInsets.symmetric(
+                                horizontal: DesignSpacing.s16,
+                              ),
+                              child: BookingsSkeletonLoader(),
+                            ),
+                          )
+                        else if (filtered.isEmpty)
+                          SliverToBoxAdapter(
+                            child: MaxWidthContainer.data(
+                              padding: const EdgeInsets.fromLTRB(
+                                DesignSpacing.s16,
+                                DesignSpacing.s12,
+                                DesignSpacing.s16,
+                                120,
+                              ),
+                              child: EmptyState(
+                                icon: CupertinoIcons.calendar_badge_minus,
+                                title:
+                                    'No ${state.selectedStatus.label} Bookings',
+                                message: state.searchQuery.isNotEmpty
+                                    ? 'No bookings match "${state.searchQuery}".'
+                                    : emptyMessage,
+                                actionLabel: canCreateBooking
+                                    ? emptyActionLabel
+                                    : null,
+                                actionIcon: CupertinoIcons.person_badge_plus,
+                                onAction: canCreateBooking
+                                    ? () => context.push('/bookings/check-in')
+                                    : null,
+                              ),
+                            ),
+                          )
+                        else
+                          SliverPadding(
+                            padding: const EdgeInsets.only(
+                              top: DesignSpacing.s4,
+                              bottom: 120,
+                            ),
+                            sliver: SliverList.separated(
+                              itemCount: filtered.length,
+                              separatorBuilder: (_, _) =>
+                                  const SizedBox(height: DesignSpacing.s12),
+                              itemBuilder: (context, index) {
+                                final booking = filtered[index];
+                                return MaxWidthContainer.data(
+                                  child: _BookingCard(
+                                    booking: booking,
+                                    propertyType: propertyType,
+                                    onTap: () => context.push(
+                                      '/bookings/${booking.bookingId}',
+                                    ),
+                                    onCheckIn:
+                                        propertyId != null && propertyId > 0
+                                        ? () =>
+                                              _quickCheckIn(booking, propertyId)
+                                        : null,
+                                    onCheckOut:
+                                        propertyId != null && propertyId > 0
+                                        ? () => _openCheckoutSheet(
+                                            booking,
+                                            propertyId,
+                                          )
+                                        : null,
+                                    onExtend:
+                                        propertyId != null && propertyId > 0
+                                        ? () => _openExtendSheet(
+                                            booking,
+                                            propertyId,
+                                          )
+                                        : null,
+                                    onInvoicePdf:
+                                        propertyId != null && propertyId > 0
+                                        ? () => _generateInvoicePdf(
+                                            booking,
+                                            propertyId,
+                                          )
+                                        : null,
+                                  ),
+                                );
+                              },
+                            ),
                           ),
-                          const SizedBox(height: 10),
-                          Text(
-                            state.errorMessage!,
-                            textAlign: TextAlign.center,
-                            style: TextStyle(fontSize: 14, color: textPrimary),
-                          ),
-                          const SizedBox(height: 14),
-                          IosG2Button(
-                            label: 'Retry',
-                            variant: IosG2ButtonVariant.secondary,
-                            expand: false,
-                            height: 40,
-                            onPressed: _refresh,
-                          ),
-                        ],
-                      ),
+                      ],
                     ),
-                  ),
-                )
-              else if (state.isLoading && !state.hasLoaded)
-                const SliverPadding(
-                  padding: EdgeInsets.symmetric(horizontal: 16),
-                  sliver: SliverToBoxAdapter(child: BookingsSkeletonLoader()),
-                )
-              else if (filtered.isEmpty)
-                SliverPadding(
-                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 120),
-                  sliver: SliverToBoxAdapter(
-                    child: IosG2Card(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 20,
-                        vertical: 34,
-                      ),
-                      child: Column(
-                        children: [
-                          Icon(
-                            CupertinoIcons.calendar_badge_minus,
-                            size: 40,
-                            color: textSecondary,
-                          ),
-                          const SizedBox(height: 12),
-                          Text(
-                            'No ${state.selectedStatus.label} Bookings',
-                            style: TextStyle(
-                              fontSize: 17,
-                              fontWeight: FontWeight.w700,
-                              color: textPrimary,
-                            ),
-                          ),
-                          const SizedBox(height: 6),
-                          Text(
-                            state.searchQuery.isNotEmpty
-                                ? 'No bookings match "${state.searchQuery}".'
-                                : 'Start a 3-step resident check-in to allocate a bed with digital KYC.',
-                            textAlign: TextAlign.center,
-                            style: TextStyle(
-                              fontSize: 13.5,
-                              color: textSecondary,
-                            ),
-                          ),
-                          const SizedBox(height: 16),
-                          PermissionGate(
-                            menuKey: 'booking',
-                            action: PermissionActionType.create,
-                            hideWhenLocked: true,
-                            child: IosG2Button(
-                              label: 'New Resident Check-In',
-                              leadingIcon: CupertinoIcons.person_badge_plus,
-                              expand: false,
-                              height: 44,
-                              onPressed: () =>
-                                  context.push('/bookings/check-in'),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                )
-              else
-                SliverPadding(
-                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 120),
-                  sliver: SliverList.separated(
-                    itemCount: filtered.length,
-                    separatorBuilder: (_, _) => const SizedBox(height: 12),
-                    itemBuilder: (context, index) {
-                      final booking = filtered[index];
-                      return _BookingCard(
-                        booking: booking,
-                        propertyType: propertyType,
-                        onTap: () =>
-                            context.push('/bookings/${booking.bookingId}'),
-                        onCheckIn: propertyId != null && propertyId > 0
-                            ? () => _quickCheckIn(booking, propertyId)
-                            : null,
-                        onCheckOut: propertyId != null && propertyId > 0
-                            ? () => _openCheckoutSheet(booking, propertyId)
-                            : null,
-                        onExtend: propertyId != null && propertyId > 0
-                            ? () => _openExtendSheet(booking, propertyId)
-                            : null,
-                        onInvoicePdf: propertyId != null && propertyId > 0
-                            ? () => _generateInvoicePdf(booking, propertyId)
-                            : null,
-                      );
-                    },
-                  ),
-                ),
-            ],
-          ),
-        ),
+            ),
           ],
         ),
       ),
@@ -764,21 +792,18 @@ class _BookingCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final textPrimary = isDark
-        ? AppColors.darkTextPrimary
-        : AppColors.lightTextPrimary;
-    final textSecondary = isDark
-        ? AppColors.darkTextSecondary
-        : AppColors.lightTextSecondary;
-    final style = BookingStatusStyle.of(booking.status, isDark: isDark);
+    final c = context.designColors;
+    final t = context.designText;
+    final style = BookingStatusStyle.fromTokens(booking.status, c);
     final isLiveStay =
         booking.status == BookingStatus.active ||
         booking.status == BookingStatus.notice;
 
-    return IosG2Card(
+    return AppCard(
       onTap: onTap,
-      padding: const EdgeInsets.all(16),
+      padding: DesignSpacing.insetCard,
+      semanticsLabel:
+          '${booking.tenantName}, ${booking.roomBedLabel}, ${style.label}',
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -786,16 +811,16 @@ class _BookingCard extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Container(
-                width: 42,
-                height: 42,
-                decoration: AppShapes.decoration(
+                width: 44,
+                height: 44,
+                decoration: DesignRadii.decoration(
                   color: style.surfaceTint,
-                  radius: 12,
+                  radius: DesignRadii.chip,
                   borderColor: style.borderTint,
                 ),
-                child: Icon(style.icon, color: style.accent, size: 20),
+                child: Icon(style.icon, color: style.foreground, size: 20),
               ),
-              const SizedBox(width: 12),
+              const SizedBox(width: DesignSpacing.s12),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -804,11 +829,9 @@ class _BookingCard extends StatelessWidget {
                       booking.tenantName,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 16.5,
+                      style: t.titleSmall.copyWith(
+                        color: c.textPrimary,
                         fontWeight: FontWeight.w700,
-                        letterSpacing: -0.3,
-                        color: textPrimary,
                       ),
                     ),
                     const SizedBox(height: 3),
@@ -817,18 +840,16 @@ class _BookingCard extends StatelessWidget {
                         Icon(
                           CupertinoIcons.bed_double_fill,
                           size: 13,
-                          color: AppColors.brandRose,
+                          color: c.brandText,
                         ),
-                        const SizedBox(width: 5),
+                        const SizedBox(width: DesignSpacing.s4),
                         Flexible(
                           child: Text(
                             booking.roomBedLabel,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 13,
-                              fontWeight: FontWeight.w600,
-                              color: textSecondary,
+                            style: t.labelCompact.copyWith(
+                              color: c.textSecondary,
                             ),
                           ),
                         ),
@@ -837,33 +858,25 @@ class _BookingCard extends StatelessWidget {
                   ],
                 ),
               ),
-              const SizedBox(width: 8),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
-                decoration: AppShapes.decoration(
-                  color: style.surfaceTint,
-                  radius: 10,
-                  borderColor: style.borderTint,
-                ),
-                child: Text(
-                  style.label,
-                  style: TextStyle(
-                    fontSize: 11.5,
-                    fontWeight: FontWeight.w700,
-                    color: style.accent,
-                  ),
-                ),
+              const SizedBox(width: DesignSpacing.s8),
+              StatusChip(
+                status: style.dormInStatus,
+                label: style.label,
+                compact: true,
+                showDot: false,
               ),
             ],
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: DesignSpacing.s12),
           Container(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-            decoration: AppShapes.decoration(
-              color: isDark
-                  ? AppColors.darkElevatedSurface
-                  : AppColors.lightBackground,
-              radius: AppShapes.chipRadius,
+            padding: const EdgeInsets.symmetric(
+              horizontal: DesignSpacing.s12,
+              vertical: DesignSpacing.s12,
+            ),
+            decoration: DesignRadii.decoration(
+              color: c.surfaceSecondary,
+              radius: DesignRadii.chip,
+              borderColor: c.divider,
             ),
             child: Row(
               children: [
@@ -875,14 +888,8 @@ class _BookingCard extends StatelessWidget {
                         '${booking.formattedCheckInDate} · ${booking.formattedCheckOutDate}',
                   ),
                 ),
-                Container(
-                  width: 1,
-                  height: 26,
-                  color: isDark
-                      ? AppColors.darkSeparator
-                      : AppColors.lightGroupedSeparator,
-                ),
-                const SizedBox(width: 10),
+                Container(width: 1, height: 28, color: c.divider),
+                const SizedBox(width: DesignSpacing.s12),
                 _MetricChip(
                   icon: CupertinoIcons.money_dollar_circle,
                   label: propertyType.usesMonthlyRentFlow
@@ -894,15 +901,15 @@ class _BookingCard extends StatelessWidget {
               ],
             ),
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: DesignSpacing.s12),
           Wrap(
-            spacing: 8,
-            runSpacing: 6,
+            spacing: DesignSpacing.s8,
+            runSpacing: DesignSpacing.s8,
             children: [
               _StatusTag(
                 icon: CupertinoIcons.shield_lefthalf_fill,
                 label: 'Deposit ${formatInr(booking.securityDeposit)}',
-                accent: AppColors.appleBlue,
+                token: c.info,
               ),
               _StatusTag(
                 icon: booking.pendingDues > 0
@@ -911,27 +918,20 @@ class _BookingCard extends StatelessWidget {
                 label: booking.pendingDues > 0
                     ? 'Due ${formatInr(booking.pendingDues)}'
                     : 'Dues Clear',
-                accent: booking.pendingDues > 0
-                    ? AppColors.appleRed
-                    : AppColors.appleGreen,
+                token: booking.pendingDues > 0 ? c.danger : c.success,
               ),
               if (booking.maskedAadhaar != null &&
                   booking.maskedAadhaar!.isNotEmpty)
                 _StatusTag(
                   icon: CupertinoIcons.doc_person_fill,
                   label: booking.maskedAadhaar!,
-                  accent: AppColors.lightTextSecondary,
+                  token: c.statusMaintenance,
                 ),
             ],
           ),
-          const SizedBox(height: 12),
-          Divider(
-            height: 1,
-            color: isDark
-                ? AppColors.darkSeparator
-                : AppColors.lightGroupedSeparator,
-          ),
-          const SizedBox(height: 10),
+          const SizedBox(height: DesignSpacing.s12),
+          Divider(height: 1, color: c.divider),
+          const SizedBox(height: DesignSpacing.s8),
           Row(
             children: [
               if (booking.status == BookingStatus.upcoming &&
@@ -945,12 +945,14 @@ class _BookingCard extends StatelessWidget {
                       key: Key('booking_checkin_${booking.bookingId}'),
                       icon: CupertinoIcons.checkmark_circle_fill,
                       label: 'Check-In',
-                      color: AppColors.appleGreen,
+                      background: c.success.background,
+                      border: c.success.border,
+                      foreground: c.success.foreground,
                       onTap: onCheckIn!,
                     ),
                   ),
                 ),
-                const SizedBox(width: 8),
+                const SizedBox(width: DesignSpacing.s8),
               ],
               if (isLiveStay && onCheckOut != null) ...[
                 Expanded(
@@ -962,12 +964,14 @@ class _BookingCard extends StatelessWidget {
                       key: Key('booking_checkout_${booking.bookingId}'),
                       icon: CupertinoIcons.arrow_right_square_fill,
                       label: 'Check-Out',
-                      color: AppColors.brandRose,
+                      background: c.brandContainer,
+                      border: c.brandBorder,
+                      foreground: c.brandText,
                       onTap: onCheckOut!,
                     ),
                   ),
                 ),
-                const SizedBox(width: 8),
+                const SizedBox(width: DesignSpacing.s8),
               ],
               if (isLiveStay && onExtend != null) ...[
                 Expanded(
@@ -978,12 +982,14 @@ class _BookingCard extends StatelessWidget {
                     child: _QuickActionChip(
                       icon: CupertinoIcons.calendar_badge_plus,
                       label: 'Extend',
-                      color: AppColors.appleBlue,
+                      background: c.info.background,
+                      border: c.info.border,
+                      foreground: c.info.foreground,
                       onTap: onExtend!,
                     ),
                   ),
                 ),
-                const SizedBox(width: 8),
+                const SizedBox(width: DesignSpacing.s8),
               ],
               if (onInvoicePdf != null)
                 Expanded(
@@ -991,9 +997,9 @@ class _BookingCard extends StatelessWidget {
                     key: Key('booking_invoice_${booking.bookingId}'),
                     icon: CupertinoIcons.doc_text_fill,
                     label: 'Invoice PDF',
-                    color: isDark
-                        ? AppColors.darkTextPrimary
-                        : AppColors.lightTextPrimary,
+                    background: c.surfaceSecondary,
+                    border: c.border,
+                    foreground: c.textPrimary,
                     onTap: onInvoicePdf!,
                   ),
                 ),
@@ -1020,13 +1026,8 @@ class _MetricChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final textPrimary = isDark
-        ? AppColors.darkTextPrimary
-        : AppColors.lightTextPrimary;
-    final textSecondary = isDark
-        ? AppColors.darkTextSecondary
-        : AppColors.lightTextSecondary;
+    final c = context.designColors;
+    final t = context.designText;
     return Column(
       crossAxisAlignment: alignEnd
           ? CrossAxisAlignment.end
@@ -1035,9 +1036,9 @@ class _MetricChip extends StatelessWidget {
         Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(icon, size: 12, color: textSecondary),
-            const SizedBox(width: 4),
-            Text(label, style: TextStyle(fontSize: 11, color: textSecondary)),
+            Icon(icon, size: 12, color: c.textSecondary),
+            const SizedBox(width: DesignSpacing.s4),
+            Text(label, style: t.caption.copyWith(color: c.textSecondary)),
           ],
         ),
         const SizedBox(height: 2),
@@ -1045,11 +1046,9 @@ class _MetricChip extends StatelessWidget {
           value,
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
-          style: TextStyle(
-            fontSize: 13,
-            fontWeight: FontWeight.w700,
-            color: textPrimary,
-          ),
+          style: t.labelCompact
+              .copyWith(color: c.textPrimary, fontWeight: FontWeight.w700)
+              .tabular,
         ),
       ],
     );
@@ -1059,35 +1058,37 @@ class _MetricChip extends StatelessWidget {
 class _StatusTag extends StatelessWidget {
   final IconData icon;
   final String label;
-  final Color accent;
+  final DesignStatusToken token;
 
   const _StatusTag({
     required this.icon,
     required this.label,
-    required this.accent,
+    required this.token,
   });
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final t = context.designText;
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-      decoration: AppShapes.decoration(
-        color: accent.withValues(alpha: isDark ? 0.16 : 0.09),
-        radius: 9,
+      padding: const EdgeInsets.symmetric(
+        horizontal: DesignSpacing.s8,
+        vertical: DesignSpacing.s4,
+      ),
+      decoration: DesignRadii.decoration(
+        color: token.background,
+        radius: DesignRadii.chip,
+        borderColor: token.border,
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(icon, size: 12, color: accent),
-          const SizedBox(width: 4),
+          Icon(icon, size: 12, color: token.foreground),
+          const SizedBox(width: DesignSpacing.s4),
           Text(
             label,
-            style: TextStyle(
-              fontSize: 11.5,
-              fontWeight: FontWeight.w600,
-              color: accent,
-            ),
+            style: t.caption
+                .copyWith(fontWeight: FontWeight.w600, color: token.foreground)
+                .tabular,
           ),
         ],
       ),
@@ -1098,48 +1099,78 @@ class _StatusTag extends StatelessWidget {
 class _QuickActionChip extends StatelessWidget {
   final IconData icon;
   final String label;
-  final Color color;
+  final Color background;
+  final Color border;
+  final Color foreground;
   final VoidCallback onTap;
 
   const _QuickActionChip({
     super.key,
     required this.icon,
     required this.label,
-    required this.color,
+    required this.background,
+    required this.border,
+    required this.foreground,
     required this.onTap,
   });
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        height: 36,
-        padding: const EdgeInsets.symmetric(horizontal: 8),
-        decoration: AppShapes.decoration(
-          color: color.withValues(alpha: isDark ? 0.16 : 0.09),
-          radius: 10,
-          borderColor: color.withValues(alpha: 0.25),
+    final c = context.designColors;
+    final t = context.designText;
+    final shape = DesignRadii.chipShape(side: BorderSide(color: border));
+
+    return Semantics(
+      button: true,
+      label: label,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(
+          minHeight: DesignSpacing.minTouchTarget,
         ),
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(icon, size: 14, color: color),
-            const SizedBox(width: 5),
-            Flexible(
-              child: Text(
-                label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w700,
-                  color: color,
+        child: Center(
+          child: DecoratedBox(
+            decoration: ShapeDecoration(color: background, shape: shape),
+            child: Material(
+              type: MaterialType.transparency,
+              shape: shape,
+              clipBehavior: Clip.antiAlias,
+              child: InkWell(
+                customBorder: shape,
+                hoverColor: c.interactiveHover,
+                splashColor: c.interactivePressed,
+                onTap: () {
+                  HapticFeedback.lightImpact();
+                  onTap();
+                },
+                child: SizedBox(
+                  height: 40,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: DesignSpacing.s8,
+                    ),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Icon(icon, size: 14, color: foreground),
+                        const SizedBox(width: DesignSpacing.s4),
+                        Flexible(
+                          child: Text(
+                            label,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: t.caption.copyWith(
+                              fontWeight: FontWeight.w700,
+                              color: foreground,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
                 ),
               ),
             ),
-          ],
+          ),
         ),
       ),
     );

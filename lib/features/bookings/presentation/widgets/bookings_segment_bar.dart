@@ -1,11 +1,10 @@
 import 'package:flutter/cupertino.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../../core/adaptive/domain/entities/adaptive_enums.dart';
-import '../../../../core/design_system/design_system.dart';
+import '../../../../core/design/design.dart';
 import '../../../../core/router/shell_navigation.dart';
 import '../../../../core/security/permissions/permissions_provider.dart';
 import '../../../authentication/application/auth_notifier.dart';
@@ -79,52 +78,63 @@ class BookingsSegmentBar extends ConsumerWidget {
       return const SizedBox.shrink();
     }
 
-    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final c = context.designColors;
+    final t = context.designText;
     final current = segments.containsKey(activeView)
         ? activeView
         : segments.keys.first;
 
-    return Padding(
+    return MaxWidthContainer.data(
       key: const Key('bookings_segment_bar'),
-      padding: const EdgeInsets.fromLTRB(16, 10, 16, 2),
-      child: SizedBox(
-        width: double.infinity,
-        child: CupertinoSlidingSegmentedControl<BookingsRouteView>(
-          groupValue: current,
-          backgroundColor: isDark
-              ? AppColors.darkElevatedSurface
-              : const Color(0xFFE2E8F0).withValues(alpha: 0.7),
-          thumbColor: isDark ? AppColors.darkSurface : Colors.white,
-          children: {
-            for (final entry in segments.entries)
-              entry.key: Padding(
-                key: Key('bookings_segment_${entry.key.name}'),
-                padding: const EdgeInsets.symmetric(vertical: 7),
-                child: Text(
-                  entry.value,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 13,
-                    fontWeight: current == entry.key
-                        ? FontWeight.w700
-                        : FontWeight.w600,
-                    color: current == entry.key
-                        ? (isDark
-                              ? AppColors.darkTextPrimary
-                              : AppColors.lightTextPrimary)
-                        : (isDark
-                              ? AppColors.darkTextSecondary
-                              : AppColors.lightTextSecondary),
+      padding: const EdgeInsets.fromLTRB(
+        DesignSpacing.s16,
+        DesignSpacing.s12,
+        DesignSpacing.s16,
+        DesignSpacing.s4,
+      ),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(
+          minHeight: DesignSpacing.minTouchTarget,
+        ),
+        child: SizedBox(
+          width: double.infinity,
+          child: CupertinoSlidingSegmentedControl<BookingsRouteView>(
+            groupValue: current,
+            backgroundColor: c.isDark ? c.surfaceElevated : c.divider,
+            thumbColor: c.surface,
+            children: {
+              for (final entry in segments.entries)
+                entry.key: Semantics(
+                  button: true,
+                  selected: current == entry.key,
+                  label: entry.value,
+                  child: Padding(
+                    key: Key('bookings_segment_${entry.key.name}'),
+                    padding: const EdgeInsets.symmetric(
+                      vertical: DesignSpacing.s8,
+                    ),
+                    child: Text(
+                      entry.value,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: t.labelCompact.copyWith(
+                        fontWeight: current == entry.key
+                            ? FontWeight.w700
+                            : FontWeight.w600,
+                        color: current == entry.key
+                            ? c.textPrimary
+                            : c.textSecondary,
+                      ),
+                    ),
                   ),
                 ),
-              ),
-          },
-          onValueChanged: (next) {
-            if (next == null || next == current) return;
-            HapticFeedback.selectionClick();
-            context.go('/bookings?view=${next.name}');
-          },
+            },
+            onValueChanged: (next) {
+              if (next == null || next == current) return;
+              HapticFeedback.selectionClick();
+              context.go('/bookings?view=${next.name}');
+            },
+          ),
         ),
       ),
     );

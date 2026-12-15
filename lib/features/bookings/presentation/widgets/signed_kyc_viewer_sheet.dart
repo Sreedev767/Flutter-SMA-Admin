@@ -3,10 +3,9 @@ import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
 import 'package:flutter/cupertino.dart';
-import 'package:flutter/material.dart';
 import 'package:printing/printing.dart';
 
-import '../../../../core/design_system/design_system.dart';
+import '../../../../core/design/design.dart';
 import '../../infrastructure/dtos/booking_dtos.dart';
 
 /// Maximum accepted KYC payload (the upload limit is 5 MB; allow headroom).
@@ -208,19 +207,24 @@ class _SignedKycViewerSheetState extends State<SignedKycViewerSheet> {
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final c = context.designColors;
+    final t = context.designText;
     final expired = _secondsRemaining <= 0;
+    final statusTone = expired ? c.danger : c.success;
 
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Container(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-          decoration: AppShapes.decoration(
-            color: (expired ? AppColors.appleRed : AppColors.appleGreen)
-                .withValues(alpha: isDark ? 0.18 : 0.10),
-            radius: 10,
+          padding: const EdgeInsets.symmetric(
+            horizontal: DesignSpacing.s12,
+            vertical: DesignSpacing.s8,
+          ),
+          decoration: DesignRadii.decoration(
+            color: statusTone.background,
+            radius: DesignRadii.chip,
+            borderColor: statusTone.border,
           ),
           child: Row(
             mainAxisAlignment: MainAxisAlignment.center,
@@ -230,29 +234,34 @@ class _SignedKycViewerSheetState extends State<SignedKycViewerSheet> {
                     ? CupertinoIcons.clock_fill
                     : CupertinoIcons.lock_shield_fill,
                 size: 15,
-                color: expired ? AppColors.appleRed : AppColors.appleGreen,
+                color: statusTone.foreground,
               ),
-              const SizedBox(width: 6),
-              Text(
-                expired
-                    ? 'Signed URL Expired — Close & request a fresh token'
-                    : 'Private Signed Link · Expires in ${_secondsRemaining}s',
-                style: TextStyle(
-                  fontSize: 12.5,
-                  fontWeight: FontWeight.w700,
-                  color: expired ? AppColors.appleRed : AppColors.appleGreen,
+              const SizedBox(width: DesignSpacing.s8),
+              Flexible(
+                child: Text(
+                  expired
+                      ? 'Signed URL Expired — Close & request a fresh token'
+                      : 'Private Signed Link · Expires in ${_secondsRemaining}s',
+                  style: t.labelCompact
+                      .copyWith(
+                        fontWeight: FontWeight.w700,
+                        color: statusTone.foreground,
+                      )
+                      .tabular,
                 ),
               ),
             ],
           ),
         ),
-        const SizedBox(height: 14),
-        _buildBody(isDark, expired),
+        const SizedBox(height: DesignSpacing.s16),
+        _buildBody(context, expired),
       ],
     );
   }
 
-  Widget _buildBody(bool isDark, bool expired) {
+  Widget _buildBody(BuildContext context, bool expired) {
+    final c = context.designColors;
+
     if (expired) {
       return const _KycMessageCard(
         key: Key('kyc_viewer_expired'),
@@ -288,14 +297,12 @@ class _SignedKycViewerSheetState extends State<SignedKycViewerSheet> {
       children: [
         for (final provider in _providers)
           Padding(
-            padding: const EdgeInsets.only(bottom: 10),
+            padding: const EdgeInsets.only(bottom: DesignSpacing.s12),
             child: ClipRRect(
-              borderRadius: BorderRadius.circular(14),
+              borderRadius: DesignRadii.tileBorderRadius,
               child: Container(
                 constraints: const BoxConstraints(maxHeight: 420),
-                color: isDark
-                    ? AppColors.darkElevatedSurface
-                    : AppColors.lightBackground,
+                color: c.surfaceSecondary,
                 child: Image(
                   image: provider,
                   fit: BoxFit.contain,
@@ -321,15 +328,18 @@ class _KycMessageCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return IosG2Card(
+    final c = context.designColors;
+    final t = context.designText;
+    return AppCard(
+      backgroundColor: c.surfaceSecondary,
       child: Column(
         children: [
-          Icon(icon, size: 40, color: AppColors.brandRose),
-          const SizedBox(height: 8),
+          Icon(icon, size: 38, color: c.brandPrimary),
+          const SizedBox(height: DesignSpacing.s8),
           Text(
             message,
             textAlign: TextAlign.center,
-            style: const TextStyle(fontWeight: FontWeight.w600),
+            style: t.bodyStrong.copyWith(color: c.textPrimary),
           ),
         ],
       ),

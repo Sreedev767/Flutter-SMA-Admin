@@ -3,7 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../../../core/adaptive/domain/entities/adaptive_enums.dart';
-import '../../../../core/design_system/design_system.dart';
+import '../../../../core/design/design.dart';
 import '../../../../core/security/permissions/permission_gate.dart';
 import '../../../../core/security/permissions/user_permissions_model.dart';
 import '../../infrastructure/dtos/room_bed_dtos.dart';
@@ -58,181 +58,169 @@ class RoomFloorCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final primaryText = isDark
-        ? AppColors.darkTextPrimary
-        : AppColors.lightTextPrimary;
-    final secondaryText = isDark
-        ? AppColors.darkTextSecondary
-        : AppColors.lightTextSecondary;
-    final divider = isDark
-        ? AppColors.darkSeparator
-        : AppColors.lightGroupedSeparator;
+    final c = context.designColors;
+    final t = context.designText;
 
     final totalBeds = room.beds.length;
     final occupiedTotal = room.occupiedCount + room.noticeCount;
     final isBedLevel = propertyType.usesBedLevelOccupancy;
     final wholeUnitStatus = _resolveWholeUnitStatus();
-    final wholeUnitStyle = BedStatusStyle.of(wholeUnitStatus, isDark: isDark);
+    final wholeUnitStyle = BedStatusStyle.fromTokens(wholeUnitStatus, c);
     final unitPrefix = propertyType == PropertyType.stay ? 'Unit' : 'Room';
     final rateSuffix = propertyType.usesMonthlyRentFlow ? '/mo' : '/night';
 
-    return IosG2Card(
-      padding: const EdgeInsets.all(16),
+    return AppCard(
+      padding: DesignSpacing.insetCard,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           // Tappable Room / Unit Header -> navigates to /rooms/:roomId
-          InkWell(
-            onTap: () {
-              HapticFeedback.selectionClick();
-              onRoomTap();
-            },
-            borderRadius: BorderRadius.circular(12),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: 2),
-              child: Row(
-                children: [
-                  Container(
-                    width: 42,
-                    height: 42,
-                    decoration: AppShapes.decoration(
-                      color: isDark
-                          ? AppColors.darkElevatedSurface
-                          : AppColors.lightBackground,
-                      radius: 13,
-                    ),
-                    alignment: Alignment.center,
-                    child: Text(
-                      room.roomNumber,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 13.5,
-                        fontWeight: FontWeight.w800,
-                        letterSpacing: -0.3,
-                        color: primaryText,
-                      ),
-                    ),
+          Semantics(
+            button: true,
+            label: '$unitPrefix ${room.roomNumber}, ${room.floorName}',
+            child: InkWell(
+              onTap: () {
+                HapticFeedback.selectionClick();
+                onRoomTap();
+              },
+              borderRadius: DesignRadii.chipBorderRadius,
+              hoverColor: c.interactiveHover,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(
+                  minHeight: DesignSpacing.minTouchTarget,
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    vertical: DesignSpacing.s4,
                   ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            Flexible(
-                              child: Text(
-                                '$unitPrefix ${room.roomNumber}',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  fontSize: 16,
-                                  fontWeight: FontWeight.w700,
-                                  letterSpacing: -0.3,
-                                  color: primaryText,
-                                ),
-                              ),
-                            ),
-                            if (room.isAc) ...[
-                              const SizedBox(width: 6),
-                              Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 6,
-                                  vertical: 2,
-                                ),
-                                decoration: AppShapes.decoration(
-                                  color: AppColors.appleBlue.withValues(
-                                    alpha: isDark ? 0.22 : 0.12,
-                                  ),
-                                  radius: 6,
-                                ),
-                                child: const Text(
-                                  'AC',
-                                  style: TextStyle(
-                                    fontSize: 10.5,
-                                    fontWeight: FontWeight.w700,
-                                    color: AppColors.appleBlue,
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ],
+                  child: Row(
+                    children: [
+                      Container(
+                        width: 44,
+                        height: 44,
+                        decoration: DesignRadii.decoration(
+                          color: c.surfaceSecondary,
+                          radius: DesignRadii.tile,
+                          borderColor: c.divider,
                         ),
-                        const SizedBox(height: 2),
-                        Text(
-                          [
-                            room.roomTypeName,
-                            room.floorName,
-                            if (room.monthlyRent > 0)
-                              '${formatInr(room.monthlyRent)}$rateSuffix',
-                          ].join(' · '),
+                        alignment: Alignment.center,
+                        child: Text(
+                          room.roomNumber,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: TextStyle(fontSize: 12.5, color: secondaryText),
+                          style: t.labelCompact
+                              .copyWith(
+                                color: c.textPrimary,
+                                fontWeight: FontWeight.w700,
+                              )
+                              .tabular,
                         ),
-                      ],
-                    ),
+                      ),
+                      const SizedBox(width: DesignSpacing.s12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                Flexible(
+                                  child: Text(
+                                    '$unitPrefix ${room.roomNumber}',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: t.titleSmall.copyWith(
+                                      color: c.textPrimary,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                ),
+                                if (room.isAc) ...[
+                                  const SizedBox(width: DesignSpacing.s8),
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 6,
+                                      vertical: 2,
+                                    ),
+                                    decoration: DesignRadii.decoration(
+                                      color: c.info.background,
+                                      radius: 6,
+                                      borderColor: c.info.border,
+                                    ),
+                                    child: Text(
+                                      'AC',
+                                      style: t.caption.copyWith(
+                                        color: c.info.foreground,
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ],
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              [
+                                room.roomTypeName,
+                                room.floorName,
+                                if (room.monthlyRent > 0)
+                                  '${formatInr(room.monthlyRent)}$rateSuffix',
+                              ].join(' · '),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: t.caption
+                                  .copyWith(color: c.textSecondary)
+                                  .tabular,
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: DesignSpacing.s8),
+                      if (isBedLevel)
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: DesignSpacing.s8,
+                            vertical: DesignSpacing.s4,
+                          ),
+                          decoration: DesignRadii.decoration(
+                            color: c.surfaceSecondary,
+                            radius: DesignRadii.chip,
+                            borderColor: c.divider,
+                          ),
+                          child: Text(
+                            '$occupiedTotal/$totalBeds',
+                            style: t.caption
+                                .copyWith(
+                                  color: c.textPrimary,
+                                  fontWeight: FontWeight.w700,
+                                )
+                                .tabular,
+                          ),
+                        )
+                      else
+                        StatusChip(
+                          status: wholeUnitStyle.dormInStatus,
+                          label: wholeUnitStatus == BedStatus.vacant
+                              ? 'Available'
+                              : wholeUnitStatus.label,
+                          compact: true,
+                          showDot: false,
+                        ),
+                      const SizedBox(width: DesignSpacing.s4),
+                      Icon(
+                        CupertinoIcons.chevron_right,
+                        size: 16,
+                        color: c.textSecondary,
+                      ),
+                    ],
                   ),
-                  const SizedBox(width: 8),
-                  if (isBedLevel)
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 9,
-                        vertical: 4,
-                      ),
-                      decoration: AppShapes.decoration(
-                        color: isDark
-                            ? AppColors.darkElevatedSurface
-                            : AppColors.lightBackground,
-                        radius: 10,
-                      ),
-                      child: Text(
-                        '$occupiedTotal/$totalBeds',
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w700,
-                          color: primaryText,
-                        ),
-                      ),
-                    )
-                  else
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 9,
-                        vertical: 4,
-                      ),
-                      decoration: AppShapes.decoration(
-                        color: wholeUnitStyle.surfaceTint,
-                        radius: 10,
-                        borderColor: wholeUnitStyle.borderTint,
-                      ),
-                      child: Text(
-                        wholeUnitStatus == BedStatus.vacant
-                            ? 'Available'
-                            : wholeUnitStatus.label,
-                        style: TextStyle(
-                          fontSize: 11.5,
-                          fontWeight: FontWeight.w700,
-                          color: wholeUnitStyle.accent,
-                        ),
-                      ),
-                    ),
-                  const SizedBox(width: 4),
-                  Icon(
-                    CupertinoIcons.chevron_right,
-                    size: 16,
-                    color: secondaryText,
-                  ),
-                ],
+                ),
               ),
             ),
           ),
 
           Padding(
-            padding: const EdgeInsets.symmetric(vertical: 12),
-            child: Divider(height: 0.5, thickness: 0.5, color: divider),
+            padding: const EdgeInsets.symmetric(vertical: DesignSpacing.s12),
+            child: Divider(height: 1, thickness: 1, color: c.divider),
           ),
 
           // Archetype-Adaptive Body: Whole-Room/Unit Board (Hotel/Stay) vs Bed Grid (Hostel/PG)
@@ -254,12 +242,10 @@ class RoomFloorCard extends StatelessWidget {
                                         : 'Whole Room')),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w600,
+                        style: t.labelCompact.copyWith(
                           color: wholeUnitStatus == BedStatus.occupied
-                              ? primaryText
-                              : secondaryText,
+                              ? c.textPrimary
+                              : c.textSecondary,
                         ),
                       ),
                       const SizedBox(height: 2),
@@ -267,83 +253,36 @@ class RoomFloorCard extends StatelessWidget {
                         room.monthlyRent > 0
                             ? '${formatInr(room.monthlyRent)} per night'
                             : 'Configure nightly tariff in unit details',
-                        style: TextStyle(
-                          fontSize: 12,
-                          color: secondaryText,
-                        ),
+                        style: t.caption
+                            .copyWith(color: c.textSecondary)
+                            .tabular,
                       ),
                     ],
                   ),
                 ),
-                const SizedBox(width: 10),
+                const SizedBox(width: DesignSpacing.s12),
                 if (wholeUnitStatus == BedStatus.vacant &&
                     onBookWholeUnitTap != null)
                   PermissionGate(
                     menuKey: 'booking',
                     action: PermissionActionType.create,
                     hideWhenLocked: true,
-                    child: GestureDetector(
+                    child: AppButton(
                       key: Key('book_whole_unit_${room.roomId}'),
-                      onTap: () {
-                        HapticFeedback.lightImpact();
-                        onBookWholeUnitTap!();
-                      },
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 13,
-                          vertical: 8,
-                        ),
-                        decoration: ShapeDecoration(
-                          gradient: AppColors.brandRoseGradient,
-                          shape: AppShapes.chip(),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            const Icon(
-                              CupertinoIcons.calendar_badge_plus,
-                              size: 14,
-                              color: Colors.white,
-                            ),
-                            const SizedBox(width: 5),
-                            Text(
-                              propertyType == PropertyType.stay
-                                  ? 'Book Stay'
-                                  : 'Book Room',
-                              style: const TextStyle(
-                                fontSize: 12.5,
-                                fontWeight: FontWeight.w700,
-                                color: Colors.white,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
+                      label: propertyType == PropertyType.stay
+                          ? 'Book Stay'
+                          : 'Book Room',
+                      size: AppButtonSize.compact,
+                      leadingIcon: CupertinoIcons.calendar_badge_plus,
+                      onPressed: onBookWholeUnitTap,
                     ),
                   )
                 else
-                  GestureDetector(
-                    onTap: onRoomTap,
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 11,
-                        vertical: 7,
-                      ),
-                      decoration: AppShapes.decoration(
-                        color: isDark
-                            ? AppColors.darkElevatedSurface
-                            : AppColors.lightBackground,
-                        radius: 10,
-                      ),
-                      child: Text(
-                        'Manage',
-                        style: TextStyle(
-                          fontSize: 12.5,
-                          fontWeight: FontWeight.w700,
-                          color: primaryText,
-                        ),
-                      ),
-                    ),
+                  AppButton(
+                    label: 'Manage',
+                    variant: AppButtonVariant.secondary,
+                    size: AppButtonSize.compact,
+                    onPressed: onRoomTap,
                   ),
               ],
             )
@@ -353,7 +292,7 @@ class RoomFloorCard extends StatelessWidget {
                 Expanded(
                   child: Text(
                     'No beds configured in this room yet.',
-                    style: TextStyle(fontSize: 13, color: secondaryText),
+                    style: t.body.copyWith(color: c.textSecondary),
                   ),
                 ),
                 if (isManagementMode && onAddBedTap != null)
@@ -361,7 +300,13 @@ class RoomFloorCard extends StatelessWidget {
                     menuKey: 'assets.rooms',
                     action: PermissionActionType.create,
                     hideWhenLocked: true,
-                    child: _AddBedMiniChip(onTap: onAddBedTap!),
+                    child: AppButton(
+                      label: 'Add Bed',
+                      variant: AppButtonVariant.secondary,
+                      size: AppButtonSize.compact,
+                      leadingIcon: CupertinoIcons.plus,
+                      onPressed: onAddBedTap,
+                    ),
                   ),
               ],
             )
@@ -371,7 +316,7 @@ class RoomFloorCard extends StatelessWidget {
                 final columns = constraints.maxWidth >= 500
                     ? 4
                     : (constraints.maxWidth >= 320 ? 3 : 2);
-                const spacing = 10.0;
+                const spacing = DesignSpacing.s12;
                 final tileWidth =
                     (constraints.maxWidth - (spacing * (columns - 1))) /
                     columns;
@@ -426,16 +371,11 @@ class _BedSquircleTileState extends State<BedSquircleTile> {
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final style = BedStatusStyle.of(widget.bed.status, isDark: isDark);
-    final primaryText = isDark
-        ? AppColors.darkTextPrimary
-        : AppColors.lightTextPrimary;
-    final secondaryText = isDark
-        ? AppColors.darkTextSecondary
-        : AppColors.lightTextSecondary;
+    final c = context.designColors;
+    final t = context.designText;
+    final style = BedStatusStyle.fromTokens(widget.bed.status, c);
 
-    final shape = AppShapes.button(
+    final shape = DesignRadii.tileShape(
       side: BorderSide(color: style.borderTint, width: 1.1),
     );
 
@@ -453,111 +393,125 @@ class _BedSquircleTileState extends State<BedSquircleTile> {
       BedStatus.maintenance => 'Maintenance',
     };
 
-    return AnimatedScale(
-      scale: _pressed ? 0.96 : 1.0,
-      duration: const Duration(milliseconds: 100),
-      curve: Curves.easeOutCubic,
-      child: DecoratedBox(
-        decoration: ShapeDecoration(color: style.surfaceTint, shape: shape),
-        child: Material(
-          type: MaterialType.transparency,
-          shape: shape,
-          clipBehavior: Clip.antiAlias,
-          child: InkWell(
-            customBorder: shape,
-            onHighlightChanged: (h) {
-              if (_pressed != h) setState(() => _pressed = h);
-            },
-            onTap: widget.onTap,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Row(
+    return Semantics(
+      button: true,
+      label: 'Bed ${widget.bed.bedNumber}, ${style.label}, $subtitle',
+      child: AnimatedScale(
+        scale: _pressed ? DesignMotion.pressScale : 1.0,
+        duration: DesignMotion.resolve(context, DesignMotion.fast),
+        curve: DesignMotion.standard,
+        child: DecoratedBox(
+          decoration: ShapeDecoration(color: style.surfaceTint, shape: shape),
+          child: Material(
+            type: MaterialType.transparency,
+            shape: shape,
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(
+              customBorder: shape,
+              hoverColor: c.interactiveHover,
+              splashColor: c.interactivePressed,
+              onHighlightChanged: (h) {
+                if (_pressed != h) setState(() => _pressed = h);
+              },
+              onTap: widget.onTap,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(
+                  minHeight: DesignSpacing.minTouchTarget,
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: DesignSpacing.s12,
+                    vertical: DesignSpacing.s8,
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    mainAxisSize: MainAxisSize.min,
                     children: [
-                      if (widget.bed.status == BedStatus.maintenance)
-                        Icon(
-                          CupertinoIcons.wrench,
-                          size: 13,
-                          color: style.accent,
-                        )
-                      else if (widget.bed.status == BedStatus.notice)
-                        Icon(
-                          CupertinoIcons.clock,
-                          size: 13,
-                          color: style.accent,
-                        )
-                      else
-                        Container(
-                          width: 8,
-                          height: 8,
-                          decoration: BoxDecoration(
-                            color: style.accent,
-                            shape: BoxShape.circle,
+                      Row(
+                        children: [
+                          if (widget.bed.status == BedStatus.maintenance)
+                            Icon(
+                              CupertinoIcons.wrench,
+                              size: 13,
+                              color: style.foreground,
+                            )
+                          else if (widget.bed.status == BedStatus.notice)
+                            Icon(
+                              CupertinoIcons.clock,
+                              size: 13,
+                              color: style.foreground,
+                            )
+                          else
+                            Container(
+                              width: 8,
+                              height: 8,
+                              decoration: BoxDecoration(
+                                color: style.accent,
+                                shape: BoxShape.circle,
+                              ),
+                            ),
+                          const SizedBox(width: DesignSpacing.s8),
+                          Expanded(
+                            child: Text(
+                              widget.bed.bedNumber,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: t.labelCompact.copyWith(
+                                color: c.textPrimary,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
                           ),
-                        ),
-                      const SizedBox(width: 6),
-                      Expanded(
-                        child: Text(
-                          widget.bed.bedNumber,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 13.5,
-                            fontWeight: FontWeight.w700,
-                            letterSpacing: -0.2,
-                            color: primaryText,
+                        ],
+                      ),
+                      const SizedBox(height: DesignSpacing.s4),
+                      Row(
+                        children: [
+                          if (widget.bed.status == BedStatus.occupied &&
+                              widget.bed.occupantInitials.isNotEmpty) ...[
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 5,
+                                vertical: 1.5,
+                              ),
+                              decoration: DesignRadii.decoration(
+                                color: style.accent.withValues(
+                                  alpha: c.isDark ? 0.28 : 0.14,
+                                ),
+                                radius: 5,
+                              ),
+                              child: Text(
+                                widget.bed.occupantInitials,
+                                style: t.caption.copyWith(
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.w700,
+                                  color: style.foreground,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: DesignSpacing.s4),
+                          ],
+                          Expanded(
+                            child: Text(
+                              subtitle,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: t.caption
+                                  .copyWith(
+                                    fontWeight: FontWeight.w600,
+                                    color: widget.bed.status == BedStatus.vacant
+                                        ? style.foreground
+                                        : c.textSecondary,
+                                  )
+                                  .tabular,
+                            ),
                           ),
-                        ),
+                        ],
                       ),
                     ],
                   ),
-                  const SizedBox(height: 6),
-                  Row(
-                    children: [
-                      if (widget.bed.status == BedStatus.occupied &&
-                          widget.bed.occupantInitials.isNotEmpty) ...[
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 5,
-                            vertical: 1.5,
-                          ),
-                          decoration: AppShapes.decoration(
-                            color: style.accent.withValues(
-                              alpha: isDark ? 0.28 : 0.16,
-                            ),
-                            radius: 5,
-                          ),
-                          child: Text(
-                            widget.bed.occupantInitials,
-                            style: TextStyle(
-                              fontSize: 9.5,
-                              fontWeight: FontWeight.w800,
-                              color: style.accent,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 5),
-                      ],
-                      Expanded(
-                        child: Text(
-                          subtitle,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w600,
-                            color: widget.bed.status == BedStatus.vacant
-                                ? style.accent
-                                : secondaryText,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
+                ),
               ),
             ),
           ),
@@ -574,87 +528,51 @@ class _AddBedTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final border = isDark ? AppColors.darkBorder : AppColors.lightBorder;
-    final bg = isDark
-        ? AppColors.darkElevatedSurface.withValues(alpha: 0.6)
-        : AppColors.lightBackground;
-    final fg = isDark
-        ? AppColors.darkTextSecondary
-        : AppColors.lightTextSecondary;
-
-    final shape = AppShapes.button(
-      side: BorderSide(color: border, width: 1),
+    final c = context.designColors;
+    final t = context.designText;
+    final shape = DesignRadii.tileShape(
+      side: BorderSide(color: c.border, width: 1),
     );
 
-    return DecoratedBox(
-      decoration: ShapeDecoration(color: bg, shape: shape),
-      child: Material(
-        type: MaterialType.transparency,
-        shape: shape,
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          customBorder: shape,
-          onTap: () {
-            HapticFeedback.lightImpact();
-            onTap();
-          },
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 15),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Icon(CupertinoIcons.plus, size: 14, color: fg),
-                const SizedBox(width: 4),
-                Text(
-                  'Bed',
-                  style: TextStyle(
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.w600,
-                    color: fg,
-                  ),
+    return Semantics(
+      button: true,
+      label: 'Add bed',
+      child: DecoratedBox(
+        decoration: ShapeDecoration(color: c.surfaceSecondary, shape: shape),
+        child: Material(
+          type: MaterialType.transparency,
+          shape: shape,
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            customBorder: shape,
+            hoverColor: c.interactiveHover,
+            onTap: () {
+              HapticFeedback.lightImpact();
+              onTap();
+            },
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(
+                minHeight: DesignSpacing.minTouchTarget,
+              ),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: DesignSpacing.s12,
+                  vertical: DesignSpacing.s12,
                 ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _AddBedMiniChip extends StatelessWidget {
-  final VoidCallback onTap;
-
-  const _AddBedMiniChip({required this.onTap});
-
-  @override
-  Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: () {
-        HapticFeedback.lightImpact();
-        onTap();
-      },
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-        decoration: AppShapes.decoration(
-          color: AppColors.brandRose.withValues(alpha: 0.12),
-          radius: 10,
-        ),
-        child: const Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(CupertinoIcons.plus, size: 14, color: AppColors.brandRose),
-            SizedBox(width: 4),
-            Text(
-              'Add Bed',
-              style: TextStyle(
-                fontSize: 12.5,
-                fontWeight: FontWeight.w700,
-                color: AppColors.brandRose,
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Icon(CupertinoIcons.plus, size: 14, color: c.textSecondary),
+                    const SizedBox(width: DesignSpacing.s4),
+                    Text(
+                      'Bed',
+                      style: t.labelCompact.copyWith(color: c.textSecondary),
+                    ),
+                  ],
+                ),
               ),
             ),
-          ],
+          ),
         ),
       ),
     );

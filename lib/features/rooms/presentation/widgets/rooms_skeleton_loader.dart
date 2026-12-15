@@ -1,70 +1,76 @@
 import 'package:flutter/material.dart';
-import 'package:flutter_animate/flutter_animate.dart';
 
-import '../../../../core/design_system/design_system.dart';
+import '../../../../core/design/design.dart';
 
-/// Solid-surface G2 Squircle skeleton loader for the Visual Floor & Bed Map.
+/// Reduced-motion-safe single-ticker G2 skeleton loader for the Live Occupancy
+/// Board and Manage Rooms & Beds screens.
 class RoomsSkeletonLoader extends StatelessWidget {
   const RoomsSkeletonLoader({super.key});
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final bone = isDark
-        ? AppColors.darkElevatedSurface
-        : const Color(0xFFE5E5EA);
-
-    Widget box(double width, double height, {double radius = 10}) {
-      return Container(
-        width: width,
-        height: height,
-        decoration: AppShapes.decoration(color: bone, radius: radius),
-      );
-    }
-
-    return Column(
-          children: List.generate(3, (index) {
-            return Padding(
-              padding: const EdgeInsets.only(bottom: 14),
-              child: IosG2Card(
-                padding: const EdgeInsets.all(16),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        box(42, 42, radius: 13),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              box(120, 15, radius: 6),
-                              const SizedBox(height: 6),
-                              box(180, 12, radius: 6),
-                            ],
-                          ),
+    return SkeletonPulseScope(
+      child: Column(
+        children: List.generate(3, (index) {
+          return Padding(
+            padding: const EdgeInsets.only(bottom: DesignSpacing.s16),
+            child: AppCard(
+              padding: DesignSpacing.insetCard,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Row(
+                    children: [
+                      SkeletonLoader(
+                        width: 42,
+                        height: 42,
+                        radius: DesignRadii.tile,
+                      ),
+                      SizedBox(width: DesignSpacing.s12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            SkeletonLoader(width: 120, height: 15, radius: 6),
+                            SizedBox(height: DesignSpacing.s8),
+                            SkeletonLoader(width: 180, height: 12, radius: 6),
+                          ],
                         ),
-                        box(44, 24, radius: 8),
-                      ],
-                    ),
-                    const SizedBox(height: 16),
-                    Row(
-                      children: [
-                        Expanded(child: box(double.infinity, 56, radius: 14)),
-                        const SizedBox(width: 10),
-                        Expanded(child: box(double.infinity, 56, radius: 14)),
-                        const SizedBox(width: 10),
-                        Expanded(child: box(double.infinity, 56, radius: 14)),
-                      ],
-                    ),
-                  ],
-                ),
+                      ),
+                      SkeletonLoader(width: 44, height: 24, radius: 8),
+                    ],
+                  ),
+                  const SizedBox(height: DesignSpacing.s16),
+                  const Row(
+                    children: [
+                      Expanded(
+                        child: SkeletonLoader(
+                          height: 56,
+                          radius: DesignRadii.tile,
+                        ),
+                      ),
+                      SizedBox(width: DesignSpacing.s12),
+                      Expanded(
+                        child: SkeletonLoader(
+                          height: 56,
+                          radius: DesignRadii.tile,
+                        ),
+                      ),
+                      SizedBox(width: DesignSpacing.s12),
+                      Expanded(
+                        child: SkeletonLoader(
+                          height: 56,
+                          radius: DesignRadii.tile,
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
               ),
-            );
-          }),
-        )
-        .animate(onPlay: (c) => c.repeat(reverse: true))
-        .fade(begin: 0.55, end: 1.0, duration: 850.ms, curve: Curves.easeInOut);
+            ),
+          );
+        }),
+      ),
+    );
   }
 }

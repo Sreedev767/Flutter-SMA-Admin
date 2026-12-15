@@ -132,7 +132,9 @@ class DrillDownHeader extends StatelessWidget implements PreferredSizeWidget {
   });
 
   @override
-  Size get preferredSize => const Size.fromHeight(60);
+  Size get preferredSize => Size.fromHeight(
+    subtitle != null && subtitle!.isNotEmpty ? 68 : 60,
+  );
 
   void _handleSafeBack(BuildContext context) {
     HapticFeedback.lightImpact();

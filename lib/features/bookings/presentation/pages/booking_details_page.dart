@@ -5,12 +5,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../../core/design_system/design_system.dart';
+import '../../../../core/connectivity/connectivity_guard.dart';
+import '../../../../core/design/design.dart';
 import '../../../../core/security/permissions/permission_gate.dart';
 import '../../../../core/security/permissions/permissions_provider.dart';
 import '../../../../core/security/permissions/user_permissions_model.dart';
 import '../../../properties/application/properties_notifier.dart';
-import '../../../rooms/presentation/widgets/bed_status_style.dart';
 import '../../application/bookings_notifier.dart';
 import '../../infrastructure/dtos/booking_dtos.dart';
 import '../../infrastructure/services/booking_pdf_service.dart';
@@ -19,7 +19,7 @@ import '../widgets/checkout_settlement_sheet.dart';
 import '../widgets/extend_stay_sheet.dart';
 import '../widgets/signed_kyc_viewer_sheet.dart';
 
-/// Ultra-Premium Apple HIG Booking Details Screen (`/bookings/:bookingId`)
+/// Canonical Booking Details Screen (`/bookings/:bookingId`)
 /// featuring 120s Signed KYC Document Viewer, Role-Gated Access Restricted
 /// handling (403 Accountant-only), Branded PDF Invoice export, Extend Stay,
 /// and 1-Tap Check-Out Settlement.
@@ -43,13 +43,20 @@ class _BookingDetailsPageState extends ConsumerState<BookingDetailsPage> {
 
   void _showSnack(String message, {bool isError = false}) {
     if (!mounted) return;
+    final c = context.designColors;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(message),
         behavior: SnackBarBehavior.floating,
-        backgroundColor: isError ? AppColors.appleRed : AppColors.appleGreen,
+        backgroundColor: isError ? c.danger.accent : c.success.accent,
       ),
     );
+  }
+
+  Future<void> _reload() {
+    return ref
+        .read(bookingDetailsNotifierProvider(widget.bookingId).notifier)
+        .loadDetails();
   }
 
   Future<void> _openSignedKycViewer(int propertyId) async {
@@ -65,11 +72,11 @@ class _BookingDetailsPageState extends ConsumerState<BookingDetailsPage> {
 
     final signed = outcome.data!;
     try {
-      await showIosG2BottomSheet<void>(
+      await showDesignBottomSheet<void>(
         context: context,
         title: 'Private KYC Document',
         subtitle: 'In-app only · time-limited signed access (DPDP Act 2023)',
-        builder: (sheetCtx) => SignedKycViewerSheet(signedKyc: signed),
+        bodyBuilder: (sheetCtx) => SignedKycViewerSheet(signedKyc: signed),
       );
     } finally {
       // Evict the signed URL from provider state once the viewer closes.
@@ -146,7 +153,7 @@ class _BookingDetailsPageState extends ConsumerState<BookingDetailsPage> {
       builder: (dialogCtx) => CupertinoAlertDialog(
         title: const Text('Cancel Booking?'),
         content: Padding(
-          padding: const EdgeInsets.only(top: 6),
+          padding: const EdgeInsets.only(top: DesignSpacing.s8),
           child: Text(
             'Cancel ${booking.tenantName}\'s reservation on ${booking.roomBedLabel}?',
           ),
@@ -177,193 +184,226 @@ class _BookingDetailsPageState extends ConsumerState<BookingDetailsPage> {
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final canvasBg = isDark
-        ? AppColors.darkBackground
-        : AppColors.lightBackground;
-    final textPrimary = isDark
-        ? AppColors.darkTextPrimary
-        : AppColors.lightTextPrimary;
-    final textSecondary = isDark
-        ? AppColors.darkTextSecondary
-        : AppColors.lightTextSecondary;
-
+    final c = context.designColors;
     final propertyId = ref.watch(activePropertyIdProvider) ?? 0;
+    final permissionsAsync = ref.watch(permissionsProvider);
     final state = ref.watch(bookingDetailsNotifierProvider(widget.bookingId));
     final booking = state.booking;
 
-    return Scaffold(
-      backgroundColor: canvasBg,
-      appBar: IosMinimalAppBar(
-        title: 'Booking Details',
-        subtitle:
-            booking != null ? booking.bookingCode : '#BK-${widget.bookingId}',
-        actions: [
-          if (booking != null)
-            IconButton(
-              icon: const Icon(
-                CupertinoIcons.doc_text_fill,
-                size: 20,
-                color: AppColors.brandRose,
+    return ConnectivityGuard(
+      customSkeleton: SingleChildScrollView(
+        child: MaxWidthContainer.data(
+          padding: const EdgeInsets.all(DesignSpacing.s16),
+          child: Column(
+            children: [
+              OfflineState(onRetry: _reload),
+              const SizedBox(height: DesignSpacing.s16),
+              const SkeletonPulseScope(
+                child: Column(
+                  children: [
+                    SkeletonLoader.card(lines: 3),
+                    SizedBox(height: DesignSpacing.s12),
+                    SkeletonLoader.card(lines: 3),
+                  ],
+                ),
               ),
-              tooltip: 'Invoice PDF',
-              onPressed: () => _generateInvoicePdf(booking, propertyId),
-            ),
-        ],
+            ],
+          ),
+        ),
       ),
-      body: state.isLoading && booking == null
-          ? const Center(child: CupertinoActivityIndicator(radius: 14))
-          : booking == null
-          ? Center(
-              child: Padding(
-                padding: const EdgeInsets.all(24),
-                child: IosG2Card(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      const Icon(
-                        CupertinoIcons.doc_text_search,
-                        size: 38,
-                        color: AppColors.brandRose,
-                      ),
-                      const SizedBox(height: 10),
-                      Text(
-                        state.errorMessage ?? 'Booking details not found.',
-                        textAlign: TextAlign.center,
-                        style: TextStyle(fontSize: 14, color: textPrimary),
-                      ),
-                      const SizedBox(height: 14),
-                      IosG2Button(
-                        label: 'Reload',
-                        variant: IosG2ButtonVariant.secondary,
-                        expand: false,
-                        height: 40,
-                        onPressed: () => ref
-                            .read(
-                              bookingDetailsNotifierProvider(
-                                widget.bookingId,
-                              ).notifier,
-                            )
-                            .loadDetails(),
-                      ),
-                    ],
+      child: Scaffold(
+        backgroundColor: c.background,
+        appBar: DrillDownHeader(
+          title: 'Booking Details',
+          subtitle: booking != null
+              ? booking.bookingCode
+              : '#BK-${widget.bookingId}',
+          fallbackRoute: '/bookings',
+          actions: [
+            if (booking != null)
+              Semantics(
+                button: true,
+                label: 'Invoice PDF',
+                child: IconButton(
+                  icon: Icon(
+                    CupertinoIcons.doc_text_fill,
+                    size: 20,
+                    color: c.brandText,
                   ),
+                  tooltip: 'Invoice PDF',
+                  constraints: const BoxConstraints(
+                    minWidth: DesignSpacing.minTouchTarget,
+                    minHeight: DesignSpacing.minTouchTarget,
+                  ),
+                  onPressed: () => _generateInvoicePdf(booking, propertyId),
                 ),
               ),
-            )
-          : CustomScrollView(
-              physics: const AlwaysScrollableScrollPhysics(
-                parent: BouncingScrollPhysics(),
-              ),
-              slivers: [
-                CupertinoSliverRefreshControl(
-                  onRefresh: () => ref
-                      .read(
-                        bookingDetailsNotifierProvider(
-                          widget.bookingId,
-                        ).notifier,
+          ],
+        ),
+        body: permissionsAsync.hasError
+            ? MaxWidthContainer.data(
+                padding: const EdgeInsets.all(DesignSpacing.s16),
+                child: PermissionDeniedState(
+                  title: 'Access Restricted',
+                  message:
+                      'Unable to verify your permissions for booking details.',
+                  onRetry: () => ref.invalidate(permissionsProvider),
+                ),
+              )
+            : state.isLoading && booking == null
+            ? const SingleChildScrollView(
+                padding: EdgeInsets.symmetric(vertical: DesignSpacing.s16),
+                child: MaxWidthContainer.data(
+                  child: SkeletonPulseScope(
+                    child: Column(
+                      children: [
+                        SkeletonLoader.card(lines: 3),
+                        SizedBox(height: DesignSpacing.s12),
+                        SkeletonLoader.card(lines: 4),
+                        SizedBox(height: DesignSpacing.s12),
+                        SkeletonLoader.card(lines: 2),
+                      ],
+                    ),
+                  ),
+                ),
+              )
+            : booking == null
+            ? MaxWidthContainer.data(
+                padding: const EdgeInsets.all(DesignSpacing.s24),
+                child: state.errorMessage != null
+                    ? ErrorState(
+                        title: 'Could not load booking',
+                        message: state.errorMessage!,
+                        retryLabel: 'Reload',
+                        onRetry: _reload,
                       )
-                      .loadDetails(),
+                    : EmptyState(
+                        icon: CupertinoIcons.doc_text_search,
+                        title: 'Booking Not Found',
+                        message:
+                            'Booking details are unavailable for this property.',
+                        actionLabel: 'Reload',
+                        actionIcon: CupertinoIcons.refresh,
+                        onAction: _reload,
+                      ),
+              )
+            : CustomScrollView(
+                physics: const AlwaysScrollableScrollPhysics(
+                  parent: BouncingScrollPhysics(),
                 ),
-                SliverPadding(
-                  padding: const EdgeInsets.fromLTRB(16, 14, 16, 110),
-                  sliver: SliverList.list(
-                    children: [
-                      _buildResidentHeaderCard(
-                        booking: booking,
-                        isDark: isDark,
-                        textPrimary: textPrimary,
-                        textSecondary: textSecondary,
+                slivers: [
+                  CupertinoSliverRefreshControl(onRefresh: _reload),
+                  SliverToBoxAdapter(
+                    child: MaxWidthContainer.data(
+                      padding: const EdgeInsets.fromLTRB(
+                        DesignSpacing.s16,
+                        DesignSpacing.s16,
+                        DesignSpacing.s16,
+                        110,
                       ),
-                      const SizedBox(height: 14),
-                      _buildBillingSummaryCard(
-                        booking: booking,
-                        bill: state.fullBill,
-                        isDark: isDark,
-                        textPrimary: textPrimary,
-                        textSecondary: textSecondary,
-                      ),
-                      const SizedBox(height: 14),
-                      _buildKycPrivacyCard(
-                        booking: booking,
-                        isLoadingKyc: state.isLoadingKyc,
-                        kycRestrictedMessage: state.kycRestrictedMessage,
-                        propertyId: propertyId,
-                        isDark: isDark,
-                        textPrimary: textPrimary,
-                        textSecondary: textSecondary,
-                      ),
-                      const SizedBox(height: 18),
-                      IosG2Button(
-                        label: 'Generate Branded Invoice PDF',
-                        leadingIcon: CupertinoIcons.doc_text_fill,
-                        onPressed: () =>
-                            _generateInvoicePdf(booking, propertyId),
-                      ),
-                      if (booking.status == BookingStatus.active ||
-                          booking.status == BookingStatus.notice) ...[
-                        const SizedBox(height: 10),
-                        PermissionGate(
-                          menuKey: 'booking',
-                          action: PermissionActionType.edit,
-                          hideWhenLocked: true,
-                          child: Row(
-                            children: [
-                              Expanded(
-                                child: IosG2Button(
-                                  label: 'Extend Stay',
-                                  variant: IosG2ButtonVariant.secondary,
-                                  leadingIcon:
-                                      CupertinoIcons.calendar_badge_plus,
-                                  onPressed: () =>
-                                      _openExtendSheet(booking, propertyId),
-                                ),
-                              ),
-                              const SizedBox(width: 10),
-                              Expanded(
-                                child: IosG2Button(
-                                  label: 'Check-Out',
-                                  variant: IosG2ButtonVariant.destructive,
-                                  leadingIcon:
-                                      CupertinoIcons.arrow_right_square_fill,
-                                  onPressed: () =>
-                                      _openCheckoutSheet(booking, propertyId),
-                                ),
-                              ),
-                            ],
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          _buildResidentHeaderCard(
+                            context: context,
+                            booking: booking,
                           ),
-                        ),
-                      ],
-                      if (booking.status == BookingStatus.upcoming) ...[
-                        const SizedBox(height: 10),
-                        PermissionGate(
-                          menuKey: 'booking',
-                          action: PermissionActionType.delete,
-                          hideWhenLocked: true,
-                          child: IosG2Button(
-                            label: 'Cancel Reservation',
-                            variant: IosG2ButtonVariant.destructive,
-                            leadingIcon: CupertinoIcons.xmark_circle_fill,
-                            onPressed: () => _confirmCancel(booking),
+                          const SizedBox(height: DesignSpacing.s16),
+                          _buildBillingSummaryCard(
+                            context: context,
+                            booking: booking,
+                            bill: state.fullBill,
                           ),
-                        ),
-                      ],
-                    ],
+                          const SizedBox(height: DesignSpacing.s16),
+                          _buildKycPrivacyCard(
+                            context: context,
+                            booking: booking,
+                            isLoadingKyc: state.isLoadingKyc,
+                            kycRestrictedMessage: state.kycRestrictedMessage,
+                            propertyId: propertyId,
+                          ),
+                          const SizedBox(height: DesignSpacing.s20),
+                          AppButton(
+                            label: 'Generate Branded Invoice PDF',
+                            leadingIcon: CupertinoIcons.doc_text_fill,
+                            expand: true,
+                            onPressed: () =>
+                                _generateInvoicePdf(booking, propertyId),
+                          ),
+                          if (booking.status == BookingStatus.active ||
+                              booking.status == BookingStatus.notice) ...[
+                            const SizedBox(height: DesignSpacing.s12),
+                            PermissionGate(
+                              menuKey: 'booking',
+                              action: PermissionActionType.edit,
+                              hideWhenLocked: true,
+                              child: Row(
+                                children: [
+                                  Expanded(
+                                    child: AppButton(
+                                      label: 'Extend Stay',
+                                      variant: AppButtonVariant.secondary,
+                                      leadingIcon:
+                                          CupertinoIcons.calendar_badge_plus,
+                                      expand: true,
+                                      onPressed: () => _openExtendSheet(
+                                        booking,
+                                        propertyId,
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: DesignSpacing.s12),
+                                  Expanded(
+                                    child: AppButton(
+                                      label: 'Check-Out',
+                                      variant: AppButtonVariant.destructive,
+                                      leadingIcon: CupertinoIcons
+                                          .arrow_right_square_fill,
+                                      expand: true,
+                                      onPressed: () => _openCheckoutSheet(
+                                        booking,
+                                        propertyId,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                          if (booking.status == BookingStatus.upcoming) ...[
+                            const SizedBox(height: DesignSpacing.s12),
+                            PermissionGate(
+                              menuKey: 'booking',
+                              action: PermissionActionType.delete,
+                              hideWhenLocked: true,
+                              child: AppButton(
+                                label: 'Cancel Reservation',
+                                variant: AppButtonVariant.destructive,
+                                leadingIcon: CupertinoIcons.xmark_circle_fill,
+                                expand: true,
+                                onPressed: () => _confirmCancel(booking),
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
                   ),
-                ),
-              ],
-            ),
+                ],
+              ),
+      ),
     );
   }
 
   Widget _buildResidentHeaderCard({
+    required BuildContext context,
     required BookingItemDto booking,
-    required bool isDark,
-    required Color textPrimary,
-    required Color textSecondary,
   }) {
-    final style = BookingStatusStyle.of(booking.status, isDark: isDark);
-    return IosG2Card(
+    final c = context.designColors;
+    final t = context.designText;
+    final style = BookingStatusStyle.fromTokens(booking.status, c);
+
+    return AppCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -372,68 +412,42 @@ class _BookingDetailsPageState extends ConsumerState<BookingDetailsPage> {
               Container(
                 width: 48,
                 height: 48,
-                decoration: AppShapes.decoration(
+                decoration: DesignRadii.decoration(
                   color: style.surfaceTint,
-                  radius: 14,
+                  radius: DesignRadii.tile,
                   borderColor: style.borderTint,
                 ),
-                child: Icon(style.icon, color: style.accent, size: 22),
+                child: Icon(style.icon, color: style.foreground, size: 22),
               ),
-              const SizedBox(width: 12),
+              const SizedBox(width: DesignSpacing.s12),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
                       booking.tenantName,
-                      style: TextStyle(
-                        fontSize: 19,
-                        fontWeight: FontWeight.w800,
-                        letterSpacing: -0.4,
-                        color: textPrimary,
-                      ),
+                      style: t.title.copyWith(color: c.textPrimary),
                     ),
                     const SizedBox(height: 2),
                     Text(
                       booking.roomBedLabel,
-                      style: const TextStyle(
-                        fontSize: 13.5,
-                        fontWeight: FontWeight.w600,
-                        color: AppColors.brandRose,
-                      ),
+                      style: t.labelCompact.copyWith(color: c.brandText),
                     ),
                   ],
                 ),
               ),
-              Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 10,
-                  vertical: 5,
-                ),
-                decoration: AppShapes.decoration(
-                  color: style.surfaceTint,
-                  radius: 10,
-                  borderColor: style.borderTint,
-                ),
-                child: Text(
-                  style.label,
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w700,
-                    color: style.accent,
-                  ),
-                ),
+              const SizedBox(width: DesignSpacing.s8),
+              StatusChip(
+                status: style.dormInStatus,
+                label: style.label,
+                compact: true,
+                showDot: false,
               ),
             ],
           ),
-          const SizedBox(height: 14),
-          Divider(
-            height: 1,
-            color: isDark
-                ? AppColors.darkSeparator
-                : AppColors.lightGroupedSeparator,
-          ),
-          const SizedBox(height: 12),
+          const SizedBox(height: DesignSpacing.s16),
+          Divider(height: 1, color: c.divider),
+          const SizedBox(height: DesignSpacing.s12),
           _DetailInfoRow(
             icon: CupertinoIcons.calendar,
             label: 'Stay Period',
@@ -464,59 +478,48 @@ class _BookingDetailsPageState extends ConsumerState<BookingDetailsPage> {
   }
 
   Widget _buildBillingSummaryCard({
+    required BuildContext context,
     required BookingItemDto booking,
     required BookingFullBillDto? bill,
-    required bool isDark,
-    required Color textPrimary,
-    required Color textSecondary,
   }) {
-    return IosG2Card(
+    final c = context.designColors;
+    final t = context.designText;
+    final pendingAmount = bill != null && bill.totalAmount > 0
+        ? bill.balanceDue
+        : booking.pendingDues;
+
+    return AppCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
             'Tariff & Deposit Ledger',
-            style: TextStyle(
-              fontSize: 16,
+            style: t.titleSmall.copyWith(
+              color: c.textPrimary,
               fontWeight: FontWeight.w700,
-              color: textPrimary,
             ),
           ),
-          const SizedBox(height: 12),
-          _AmountRow(
-            label: 'Monthly Rent',
-            value: formatInr(booking.monthlyRent),
-          ),
+          const SizedBox(height: DesignSpacing.s12),
+          _AmountRow(label: 'Monthly Rent', amount: booking.monthlyRent),
           _AmountRow(
             label: 'Security Deposit Held',
-            value: formatInr(booking.securityDeposit),
-            valueColor: AppColors.appleBlue,
+            amount: booking.securityDeposit,
+            valueColor: c.info.foreground,
           ),
           _AmountRow(
             label: 'Total Paid',
-            value: formatInr(
-              bill != null && bill.paidAmount > 0
-                  ? bill.paidAmount
-                  : booking.advancePaid,
-            ),
-            valueColor: AppColors.appleGreen,
+            amount: bill != null && bill.paidAmount > 0
+                ? bill.paidAmount
+                : booking.advancePaid,
+            valueColor: c.success.foreground,
           ),
-          Divider(
-            height: 20,
-            color: isDark
-                ? AppColors.darkSeparator
-                : AppColors.lightGroupedSeparator,
-          ),
+          Divider(height: DesignSpacing.s20, color: c.divider),
           _AmountRow(
             label: 'Pending Dues',
-            value: formatInr(
-              bill != null && bill.totalAmount > 0
-                  ? bill.balanceDue
-                  : booking.pendingDues,
-            ),
+            amount: pendingAmount,
             valueColor: booking.pendingDues > 0
-                ? AppColors.appleRed
-                : AppColors.appleGreen,
+                ? c.danger.foreground
+                : c.success.foreground,
             bold: true,
           ),
         ],
@@ -525,84 +528,75 @@ class _BookingDetailsPageState extends ConsumerState<BookingDetailsPage> {
   }
 
   Widget _buildKycPrivacyCard({
+    required BuildContext context,
     required BookingItemDto booking,
     required bool isLoadingKyc,
     required String? kycRestrictedMessage,
     required int propertyId,
-    required bool isDark,
-    required Color textPrimary,
-    required Color textSecondary,
   }) {
-    return IosG2Card(
+    final c = context.designColors;
+    final t = context.designText;
+
+    return AppCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
-              const Icon(
+              Icon(
                 CupertinoIcons.lock_shield_fill,
-                color: AppColors.brandRose,
+                color: c.brandText,
                 size: 18,
               ),
-              const SizedBox(width: 8),
+              const SizedBox(width: DesignSpacing.s8),
               Expanded(
                 child: Text(
                   'KYC & Privacy (DPDP Act 2023)',
-                  style: TextStyle(
-                    fontSize: 16,
+                  style: t.titleSmall.copyWith(
+                    color: c.textPrimary,
                     fontWeight: FontWeight.w700,
-                    color: textPrimary,
                   ),
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: DesignSpacing.s12),
           _DetailInfoRow(
             icon: CupertinoIcons.doc_person_fill,
             label: '${booking.kycDocumentType} (Masked)',
             value: booking.maskedAadhaar ?? 'Not Recorded',
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: DesignSpacing.s12),
           if (kycRestrictedMessage != null) ...[
             Container(
               key: const Key('kyc_access_restricted_card'),
-              padding: const EdgeInsets.all(12),
-              decoration: AppShapes.decoration(
-                color: AppColors.appleOrange.withValues(
-                  alpha: isDark ? 0.18 : 0.10,
-                ),
-                radius: AppShapes.chipRadius,
-                borderColor: AppColors.appleOrange.withValues(alpha: 0.4),
+              padding: const EdgeInsets.all(DesignSpacing.s12),
+              decoration: DesignRadii.decoration(
+                color: c.warning.background,
+                radius: DesignRadii.chip,
+                borderColor: c.warning.border,
               ),
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Icon(
+                  Icon(
                     CupertinoIcons.lock_fill,
-                    color: AppColors.appleOrange,
+                    color: c.warning.foreground,
                     size: 18,
                   ),
-                  const SizedBox(width: 10),
+                  const SizedBox(width: DesignSpacing.s12),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
                           'KYC Access Restricted',
-                          style: TextStyle(
-                            fontSize: 13.5,
-                            fontWeight: FontWeight.w700,
-                            color: textPrimary,
-                          ),
+                          style: t.bodyStrong.copyWith(color: c.textPrimary),
                         ),
                         const SizedBox(height: 2),
                         Text(
                           kycRestrictedMessage,
-                          style: TextStyle(
-                            fontSize: 12.5,
-                            color: textSecondary,
-                          ),
+                          style: t.caption.copyWith(color: c.textSecondary),
                         ),
                       ],
                     ),
@@ -610,18 +604,19 @@ class _BookingDetailsPageState extends ConsumerState<BookingDetailsPage> {
                 ],
               ),
             ),
-            const SizedBox(height: 10),
+            const SizedBox(height: DesignSpacing.s12),
           ],
           PermissionGate(
             menuKey: 'assets.occupants',
             action: PermissionActionType.view,
             hideWhenLocked: true,
-            child: IosG2Button(
+            child: AppButton(
               key: const Key('view_kyc_document_button'),
               label: 'View KYC Document (120s Signed URL)',
-              variant: IosG2ButtonVariant.secondary,
+              variant: AppButtonVariant.secondary,
               leadingIcon: CupertinoIcons.eye_fill,
               isLoading: isLoadingKyc,
+              expand: true,
               onPressed: isLoadingKyc
                   ? null
                   : () => _openSignedKycViewer(propertyId),
@@ -646,30 +641,21 @@ class _DetailInfoRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final textPrimary = isDark
-        ? AppColors.darkTextPrimary
-        : AppColors.lightTextPrimary;
-    final textSecondary = isDark
-        ? AppColors.darkTextSecondary
-        : AppColors.lightTextSecondary;
+    final c = context.designColors;
+    final t = context.designText;
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 5),
+      padding: const EdgeInsets.symmetric(vertical: DesignSpacing.s4),
       child: Row(
         children: [
-          Icon(icon, size: 15, color: textSecondary),
-          const SizedBox(width: 8),
-          Text(label, style: TextStyle(fontSize: 13.5, color: textSecondary)),
-          const SizedBox(width: 10),
+          Icon(icon, size: 15, color: c.textSecondary),
+          const SizedBox(width: DesignSpacing.s8),
+          Text(label, style: t.body.copyWith(color: c.textSecondary)),
+          const SizedBox(width: DesignSpacing.s12),
           Expanded(
             child: Text(
               value,
               textAlign: TextAlign.end,
-              style: TextStyle(
-                fontSize: 13.5,
-                fontWeight: FontWeight.w600,
-                color: textPrimary,
-              ),
+              style: t.bodyStrong.copyWith(color: c.textPrimary),
             ),
           ),
         ],
@@ -680,46 +666,39 @@ class _DetailInfoRow extends StatelessWidget {
 
 class _AmountRow extends StatelessWidget {
   final String label;
-  final String value;
+  final double amount;
   final Color? valueColor;
   final bool bold;
 
   const _AmountRow({
     required this.label,
-    required this.value,
+    required this.amount,
     this.valueColor,
     this.bold = false,
   });
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final textPrimary = isDark
-        ? AppColors.darkTextPrimary
-        : AppColors.lightTextPrimary;
-    final textSecondary = isDark
-        ? AppColors.darkTextSecondary
-        : AppColors.lightTextSecondary;
+    final c = context.designColors;
+    final t = context.designText;
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 4),
+      padding: const EdgeInsets.symmetric(vertical: DesignSpacing.s4),
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          Text(
-            label,
-            style: TextStyle(
-              fontSize: 14,
-              fontWeight: bold ? FontWeight.w700 : FontWeight.w500,
-              color: bold ? textPrimary : textSecondary,
+          Expanded(
+            child: Text(
+              label,
+              style: (bold ? t.bodyStrong : t.body).copyWith(
+                color: bold ? c.textPrimary : c.textSecondary,
+              ),
             ),
           ),
-          Text(
-            value,
-            style: TextStyle(
-              fontSize: bold ? 17 : 14.5,
-              fontWeight: bold ? FontWeight.w800 : FontWeight.w700,
-              color: valueColor ?? textPrimary,
-            ),
+          const SizedBox(width: DesignSpacing.s8),
+          AmountText(
+            amount: amount,
+            size: bold ? AmountTextSize.title : AmountTextSize.body,
+            color: valueColor ?? c.textPrimary,
           ),
         ],
       ),

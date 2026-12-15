@@ -1,10 +1,24 @@
 import 'package:flutter/cupertino.dart';
 
-import '../../../../core/design_system/design_system.dart';
+import '../../../../core/design/design.dart';
 import '../../infrastructure/dtos/room_bed_dtos.dart';
 
-/// Semantic Apple HIG visual tokens for each [BedStatus].
+/// Maps [BedStatus] onto the canonical 7-status [DormInStatus] palette.
+extension BedStatusDesignX on BedStatus {
+  DormInStatus get dormInStatus => switch (this) {
+    BedStatus.vacant => DormInStatus.vacant,
+    BedStatus.occupied => DormInStatus.occupied,
+    BedStatus.notice => DormInStatus.notice,
+    BedStatus.maintenance => DormInStatus.maintenance,
+  };
+}
+
+/// Semantic visual tokens for each [BedStatus], sourced strictly from
+/// [DesignColorTokens] so Occupied uses distinct Indigo/Royal Blue
+/// (`statusOccupied`) instead of Brand Crimson or Overdue Red.
 class BedStatusStyle {
+  final DormInStatus dormInStatus;
+  final Color foreground;
   final Color accent;
   final Color surfaceTint;
   final Color borderTint;
@@ -12,6 +26,8 @@ class BedStatusStyle {
   final String label;
 
   const BedStatusStyle({
+    required this.dormInStatus,
+    required this.foreground,
     required this.accent,
     required this.surfaceTint,
     required this.borderTint,
@@ -19,13 +35,9 @@ class BedStatusStyle {
     required this.label,
   });
 
-  static BedStatusStyle of(BedStatus status, {required bool isDark}) {
-    final accent = switch (status) {
-      BedStatus.vacant => const Color(0xFF34C759),
-      BedStatus.occupied => AppColors.brandRose,
-      BedStatus.notice => const Color(0xFFFF9F0A),
-      BedStatus.maintenance => const Color(0xFF8E8E93),
-    };
+  static BedStatusStyle fromTokens(BedStatus status, DesignColorTokens colors) {
+    final mapped = status.dormInStatus;
+    final token = colors.status(mapped);
     final icon = switch (status) {
       BedStatus.vacant => CupertinoIcons.checkmark_circle_fill,
       BedStatus.occupied => CupertinoIcons.person_fill,
@@ -33,31 +45,25 @@ class BedStatusStyle {
       BedStatus.maintenance => CupertinoIcons.wrench_fill,
     };
     return BedStatusStyle(
-      accent: accent,
-      surfaceTint: accent.withValues(alpha: isDark ? 0.18 : 0.10),
-      borderTint: accent.withValues(alpha: isDark ? 0.40 : 0.28),
+      dormInStatus: mapped,
+      foreground: token.foreground,
+      accent: token.accent,
+      surfaceTint: token.background,
+      borderTint: token.border,
       icon: icon,
       label: status.label,
     );
   }
+
+  /// Backwards-compatible factory used by Step 3d screens until migrated.
+  static BedStatusStyle of(BedStatus status, {required bool isDark}) {
+    return fromTokens(
+      status,
+      isDark ? DesignColorTokens.dark() : DesignColorTokens.light(),
+    );
+  }
 }
 
-/// Formats currency neatly in Indian Rupee notation (e.g. ₹8,500).
-String formatInr(double amount) {
-  final rounded = amount.round();
-  final digits = rounded.abs().toString();
-  if (digits.length <= 3) {
-    return '${rounded < 0 ? '-' : ''}₹$digits';
-  }
-  final lastThree = digits.substring(digits.length - 3);
-  final remaining = digits.substring(0, digits.length - 3);
-  final buffer = StringBuffer();
-  for (int i = 0; i < remaining.length; i++) {
-    final posFromRight = remaining.length - i;
-    buffer.write(remaining[i]);
-    if (posFromRight > 1 && posFromRight.isOdd) {
-      buffer.write(',');
-    }
-  }
-  return '${rounded < 0 ? '-' : ''}₹$buffer,$lastThree';
-}
+/// Formats currency neatly in Indian Rupee notation (e.g. `₹8,500`).
+/// Delegates to [DesignTypography.formatInr] as the single source of truth.
+String formatInr(double amount) => DesignTypography.formatInr(amount);

@@ -5,10 +5,12 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../../../../core/adaptive/domain/entities/adaptive_enums.dart';
-import '../../../../core/design_system/design_system.dart';
+import '../../../../core/connectivity/connectivity_guard.dart';
+import '../../../../core/design/design.dart';
 import '../../../../core/security/kyc_temp_cleaner.dart';
 import '../../../../core/security/permissions/permissions_provider.dart';
 import '../../../../core/validation/domain/form_validators.dart';
@@ -25,9 +27,9 @@ import '../../domain/services/deposit_settlement_calculator.dart';
 import '../../infrastructure/dtos/booking_dtos.dart';
 import '../../infrastructure/services/booking_pdf_service.dart';
 
-/// Ultra-Premium Apple HIG 3-Step Check-In Wizard (`/bookings/check-in`)
-/// with pre-selected Bed Map deep-linking, Masked Aadhaar KYC, DPDP Consent,
-/// 409 ACID conflict dialog, and instant Branded PDF / WhatsApp Receipt.
+/// Canonical 3-Step Check-In Wizard (`/bookings/check-in`)
+/// with pre-selected Occupancy Board deep-linking, Masked Aadhaar KYC, DPDP
+/// Consent, 409 ACID conflict dialog, and instant Branded PDF / WhatsApp Receipt.
 class CheckInWizardPage extends ConsumerStatefulWidget {
   final int? preselectedRoomId;
   final int? preselectedBedId;
@@ -37,6 +39,20 @@ class CheckInWizardPage extends ConsumerStatefulWidget {
     this.preselectedRoomId,
     this.preselectedBedId,
   });
+
+  /// Canonical archetype-aware wizard step labels (`DS-08` fix: never leaks
+  /// `'1. Bed'` onto Hotel or Tourist Stay properties).
+  static List<String> stepLabelsFor(PropertyType propertyType) {
+    return switch (propertyType) {
+      PropertyType.hostel => const [
+        '1. Bed',
+        '2. Resident & KYC',
+        '3. Consent',
+      ],
+      PropertyType.hotel => const ['1. Room', '2. Guest & KYC', '3. Consent'],
+      PropertyType.stay => const ['1. Unit', '2. Guest & KYC', '3. Consent'],
+    };
+  }
 
   @override
   ConsumerState<CheckInWizardPage> createState() => _CheckInWizardPageState();
@@ -198,117 +214,6 @@ class _CheckInWizardPageState extends ConsumerState<CheckInWizardPage> {
     return null;
   }
 
-  String _formatDate(DateTime dt) {
-    const months = [
-      'Jan',
-      'Feb',
-      'Mar',
-      'Apr',
-      'May',
-      'Jun',
-      'Jul',
-      'Aug',
-      'Sep',
-      'Oct',
-      'Nov',
-      'Dec',
-    ];
-    return '${dt.day.toString().padLeft(2, '0')} ${months[dt.month - 1]} ${dt.year}';
-  }
-
-  Future<void> _pickCheckInDate() async {
-    HapticFeedback.selectionClick();
-    await showCupertinoModalPopup<void>(
-      context: context,
-      builder: (popupCtx) {
-        final isDark = Theme.of(context).brightness == Brightness.dark;
-        return Container(
-          height: 280,
-          color: isDark ? AppColors.darkSurface : AppColors.lightSurface,
-          child: Column(
-            children: [
-              Row(
-                mainAxisAlignment: MainAxisAlignment.end,
-                children: [
-                  CupertinoButton(
-                    child: const Text(
-                      'Done',
-                      style: TextStyle(
-                        color: AppColors.brandRose,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                    onPressed: () => Navigator.of(popupCtx).pop(),
-                  ),
-                ],
-              ),
-              Expanded(
-                child: CupertinoDatePicker(
-                  mode: CupertinoDatePickerMode.date,
-                  initialDateTime: _checkInDate,
-                  onDateTimeChanged: (dt) {
-                    setState(() {
-                      _checkInDate = dt;
-                      if (!_checkOutDate.isAfter(_checkInDate)) {
-                        _checkOutDate = _checkInDate.add(
-                          const Duration(days: 1),
-                        );
-                      }
-                    });
-                  },
-                ),
-              ),
-            ],
-          ),
-        );
-      },
-    );
-  }
-
-  Future<void> _pickCheckOutDate() async {
-    HapticFeedback.selectionClick();
-    await showCupertinoModalPopup<void>(
-      context: context,
-      builder: (popupCtx) {
-        final isDark = Theme.of(context).brightness == Brightness.dark;
-        final minDate = _checkInDate.add(const Duration(days: 1));
-        return Container(
-          height: 280,
-          color: isDark ? AppColors.darkSurface : AppColors.lightSurface,
-          child: Column(
-            children: [
-              Row(
-                mainAxisAlignment: MainAxisAlignment.end,
-                children: [
-                  CupertinoButton(
-                    child: const Text(
-                      'Done',
-                      style: TextStyle(
-                        color: AppColors.brandRose,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                    onPressed: () => Navigator.of(popupCtx).pop(),
-                  ),
-                ],
-              ),
-              Expanded(
-                child: CupertinoDatePicker(
-                  mode: CupertinoDatePickerMode.date,
-                  minimumDate: minDate,
-                  initialDateTime: _checkOutDate.isAfter(_checkInDate)
-                      ? _checkOutDate
-                      : minDate,
-                  onDateTimeChanged: (dt) => setState(() => _checkOutDate = dt),
-                ),
-              ),
-            ],
-          ),
-        );
-      },
-    );
-  }
-
   int get _stayNights {
     final start = DateTime(
       _checkInDate.year,
@@ -326,31 +231,35 @@ class _CheckInWizardPageState extends ConsumerState<CheckInWizardPage> {
 
   Future<void> _openKycSourceSheet() async {
     HapticFeedback.selectionClick();
-    final choice = await showIosG2BottomSheet<String>(
+    final choice = await showDesignBottomSheet<String>(
       context: context,
-      title: 'Upload Tenant KYC Document',
+      title: 'Upload KYC Document',
       subtitle:
           'DPDP Act 2023: Stored privately with 120s signed access. Max 5 MB (JPEG, PNG, WebP, or PDF).',
-      builder: (sheetCtx) => Column(
+      bodyBuilder: (sheetCtx) => Column(
         mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          IosG2Button(
+          AppButton(
             label: 'Capture with Camera',
             leadingIcon: CupertinoIcons.camera_fill,
+            expand: true,
             onPressed: () => Navigator.of(sheetCtx).pop('camera'),
           ),
-          const SizedBox(height: 10),
-          IosG2Button(
+          const SizedBox(height: DesignSpacing.s12),
+          AppButton(
             label: 'Choose from Photo Library',
-            variant: IosG2ButtonVariant.secondary,
+            variant: AppButtonVariant.secondary,
             leadingIcon: CupertinoIcons.photo_fill,
+            expand: true,
             onPressed: () => Navigator.of(sheetCtx).pop('gallery'),
           ),
-          const SizedBox(height: 10),
-          IosG2Button(
+          const SizedBox(height: DesignSpacing.s12),
+          AppButton(
             label: 'Select PDF or Image File',
-            variant: IosG2ButtonVariant.secondary,
+            variant: AppButtonVariant.secondary,
             leadingIcon: CupertinoIcons.doc_fill,
+            expand: true,
             onPressed: () => Navigator.of(sheetCtx).pop('file'),
           ),
         ],
@@ -401,8 +310,9 @@ class _CheckInWizardPageState extends ConsumerState<CheckInWizardPage> {
       }
 
       if (!mounted) return;
-      final resolvedName =
-          (name.trim().isNotEmpty) ? name.trim() : 'kyc_document.jpg';
+      final resolvedName = (name.trim().isNotEmpty)
+          ? name.trim()
+          : 'kyc_document.jpg';
       final validation = validateKycDocumentFile(
         fileName: resolvedName,
         byteLength: bytes,
@@ -421,6 +331,7 @@ class _CheckInWizardPageState extends ConsumerState<CheckInWizardPage> {
         return;
       }
 
+      KycTempCleaner.zeroizeBytes(_kycFileBytesData);
       setState(() {
         _kycFilePath = resolvedName;
         _kycFileBytesData = bytesData;
@@ -561,11 +472,16 @@ class _CheckInWizardPageState extends ConsumerState<CheckInWizardPage> {
     return true;
   }
 
-  Future<void> _verifyViaDigiLocker(int propertyId) async {
+  Future<void> _verifyViaDigiLocker(
+    int propertyId,
+    PropertyType propertyType,
+  ) async {
     final fullName = _nameController.text.trim();
     if (fullName.length < 2) {
       setState(() {
-        _stepError = 'Enter resident full name before starting DigiLocker verification.';
+        _stepError = propertyType.usesMonthlyRentFlow
+            ? 'Enter resident full name before starting DigiLocker verification.'
+            : 'Enter guest full name before starting DigiLocker verification.';
       });
       return;
     }
@@ -621,9 +537,18 @@ class _CheckInWizardPageState extends ConsumerState<CheckInWizardPage> {
         _stepError = null;
         _currentStep -= 1;
       });
-    } else {
-      Navigator.of(context).maybePop();
+      return;
     }
+    final router = GoRouter.maybeOf(context);
+    if (router != null) {
+      if (router.canPop()) {
+        router.pop();
+      } else {
+        router.go('/bookings');
+      }
+      return;
+    }
+    Navigator.of(context).maybePop();
   }
 
   Future<void> _submitCheckIn(
@@ -650,7 +575,9 @@ class _CheckInWizardPageState extends ConsumerState<CheckInWizardPage> {
         0.0;
 
     final isBedLevel = propertyType.usesBedLevelOccupancy;
-    final resolvedBedId = _selectedBedId ??
+    final unitPrefix = propertyType == PropertyType.stay ? 'Unit' : 'Room';
+    final resolvedBedId =
+        _selectedBedId ??
         room?.beds
             .where((b) => b.status == BedStatus.vacant)
             .firstOrNull
@@ -709,22 +636,32 @@ class _CheckInWizardPageState extends ConsumerState<CheckInWizardPage> {
     setState(() => _isSubmitting = false);
 
     if (outcome.isBedConflict) {
+      final conflictTitle = switch (propertyType) {
+        PropertyType.hostel => 'Bed Already Occupied',
+        PropertyType.hotel => 'Room Already Occupied',
+        PropertyType.stay => 'Unit Already Occupied',
+      };
+      final conflictCta = switch (propertyType) {
+        PropertyType.hostel => 'Choose Another Bed',
+        PropertyType.hotel => 'Choose Another Room',
+        PropertyType.stay => 'Choose Another Unit',
+      };
       await showCupertinoDialog<void>(
         context: context,
         builder: (dialogCtx) => CupertinoAlertDialog(
-          title: const Text('Bed Already Occupied'),
+          title: Text(conflictTitle),
           content: Padding(
-            padding: const EdgeInsets.only(top: 6),
+            padding: const EdgeInsets.only(top: DesignSpacing.s8),
             child: Text(
               outcome.errorMessage ??
-                  'This bed was just reserved by another staff member. Live bed availability has been refreshed.',
+                  'This unit was just reserved by another staff member. Live availability has been refreshed.',
             ),
           ),
           actions: [
             CupertinoDialogAction(
               isDefaultAction: true,
               onPressed: () => Navigator.of(dialogCtx).pop(),
-              child: const Text('Choose Another Bed'),
+              child: Text(conflictCta),
             ),
           ],
         ),
@@ -762,6 +699,9 @@ class _CheckInWizardPageState extends ConsumerState<CheckInWizardPage> {
     final propertyName = _activePropertyName(propertyId);
     final roomNumber = room?.roomNumber ?? '${_selectedRoomId ?? ''}';
     final bedNumber = bed?.bedNumber ?? '${_selectedBedId ?? ''}';
+    final unitSummary = isBedLevel
+        ? 'Room $roomNumber · Bed $bedNumber'
+        : '$unitPrefix $roomNumber';
     final maskedAadhaar = _aadhaarController.text.trim().isNotEmpty
         ? AadhaarPrivacyHelper.mask(_aadhaarController.text.trim())
         : null;
@@ -771,121 +711,127 @@ class _CheckInWizardPageState extends ConsumerState<CheckInWizardPage> {
     _kycFileBytesData = null;
     unawaited(KycTempCleaner.purgeTempDocumentCache());
 
-    await showIosG2BottomSheet<void>(
+    await showDesignBottomSheet<void>(
       context: context,
       isDismissible: false,
-      title: 'Check-In Confirmed',
-      subtitle: 'Room $roomNumber · Bed $bedNumber assigned',
-      builder: (sheetCtx) => Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          IosG2Card(
-            backgroundColor: AppColors.appleGreen.withValues(alpha: 0.10),
-            borderColor: AppColors.appleGreen.withValues(alpha: 0.35),
-            child: Column(
-              children: [
-                const Icon(
-                  CupertinoIcons.checkmark_seal_fill,
-                  color: AppColors.appleGreen,
-                  size: 44,
-                ),
-                const SizedBox(height: 10),
-                Text(
-                  payload.tenantName,
-                  style: const TextStyle(
-                    fontSize: 18,
-                    fontWeight: FontWeight.w700,
+      title: isBedLevel ? 'Check-In Confirmed' : 'Booking Confirmed',
+      subtitle: '$unitSummary assigned',
+      bodyBuilder: (sheetCtx) {
+        final sc = sheetCtx.designColors;
+        final st = sheetCtx.designText;
+        return Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            AppCard(
+              backgroundColor: sc.success.background,
+              borderColor: sc.success.border,
+              child: Column(
+                children: [
+                  Icon(
+                    CupertinoIcons.checkmark_seal_fill,
+                    color: sc.success.accent,
+                    size: 44,
                   ),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  'Booking #BK-$bookingId · Checked In',
-                  style: const TextStyle(
-                    fontSize: 13,
-                    color: AppColors.appleGreen,
-                    fontWeight: FontWeight.w600,
+                  const SizedBox(height: DesignSpacing.s12),
+                  Text(
+                    payload.tenantName,
+                    style: st.title.copyWith(color: sc.textPrimary),
                   ),
-                ),
-              ],
+                  const SizedBox(height: DesignSpacing.s4),
+                  Text(
+                    'Booking #BK-$bookingId · Checked In',
+                    style: st.labelCompact.copyWith(
+                      color: sc.success.foreground,
+                    ),
+                  ),
+                ],
+              ),
             ),
-          ),
-          const SizedBox(height: 16),
-          IosG2Button(
-            label: 'Download / Preview PDF Receipt',
-            leadingIcon: CupertinoIcons.doc_text_fill,
-            onPressed: () async {
-              final bytes = await BookingPdfService.buildCheckInReceiptPdf(
-                propertyName: propertyName,
-                bookingId: bookingId,
-                tenantName: payload.tenantName,
-                tenantPhone: payload.tenantPhone,
-                roomNumber: roomNumber,
-                bedNumber: bedNumber,
-                checkInDate: payload.checkInDate,
-                monthlyRent: payload.monthlyRent,
-                securityDeposit: payload.securityDeposit,
-                advancePaid: payload.advancePaid,
-                maskedAadhaar: maskedAadhaar,
-              );
-              await BookingPdfService.previewOrPrintPdf(
-                bytes: bytes,
-                name: 'DormIn_CheckIn_BK$bookingId.pdf',
-              );
-            },
-          ),
-          const SizedBox(height: 10),
-          IosG2Button(
-            label: 'Share Receipt via WhatsApp',
-            variant: IosG2ButtonVariant.secondary,
-            leadingIcon: CupertinoIcons.paperplane_fill,
-            onPressed: () async {
-              final msg =
-                  'Welcome to $propertyName!\n'
-                  'Booking: BK-$bookingId\n'
-                  'Resident: ${payload.tenantName}\n'
-                  'Unit: Room $roomNumber · Bed $bedNumber\n'
-                  'Monthly Rent: ${formatInr(payload.monthlyRent)}\n'
-                  'Deposit: ${formatInr(payload.securityDeposit)}\n'
-                  'Advance Paid: ${formatInr(payload.advancePaid)}';
-              await WhatsAppShareService.shareReceipt(
-                phone: payload.tenantPhone,
-                message: msg,
-              );
-            },
-          ),
-          const SizedBox(height: 10),
-          IosG2Button(
-            label: 'Back to Bookings',
-            variant: IosG2ButtonVariant.ghost,
-            onPressed: () {
-              Navigator.of(sheetCtx).pop();
-            },
-          ),
-        ],
-      ),
+            const SizedBox(height: DesignSpacing.s16),
+            AppButton(
+              label: 'Download / Preview PDF Receipt',
+              leadingIcon: CupertinoIcons.doc_text_fill,
+              expand: true,
+              onPressed: () async {
+                final bytes = await BookingPdfService.buildCheckInReceiptPdf(
+                  propertyName: propertyName,
+                  bookingId: bookingId,
+                  tenantName: payload.tenantName,
+                  tenantPhone: payload.tenantPhone,
+                  roomNumber: roomNumber,
+                  bedNumber: bedNumber,
+                  checkInDate: payload.checkInDate,
+                  monthlyRent: payload.monthlyRent,
+                  securityDeposit: payload.securityDeposit,
+                  advancePaid: payload.advancePaid,
+                  maskedAadhaar: maskedAadhaar,
+                );
+                await BookingPdfService.previewOrPrintPdf(
+                  bytes: bytes,
+                  name: 'DormIn_CheckIn_BK$bookingId.pdf',
+                );
+              },
+            ),
+            const SizedBox(height: DesignSpacing.s12),
+            AppButton(
+              label: 'Share Receipt via WhatsApp',
+              variant: AppButtonVariant.secondary,
+              leadingIcon: CupertinoIcons.paperplane_fill,
+              expand: true,
+              onPressed: () async {
+                final personLabel = isBedLevel ? 'Resident' : 'Guest';
+                final tariffLabel = isBedLevel
+                    ? 'Monthly Rent'
+                    : 'Nightly Rate';
+                final msg =
+                    'Welcome to $propertyName!\n'
+                    'Booking: BK-$bookingId\n'
+                    '$personLabel: ${payload.tenantName}\n'
+                    'Unit: $unitSummary\n'
+                    '$tariffLabel: ${formatInr(payload.monthlyRent)}\n'
+                    'Deposit: ${formatInr(payload.securityDeposit)}\n'
+                    'Advance Paid: ${formatInr(payload.advancePaid)}';
+                await WhatsAppShareService.shareReceipt(
+                  phone: payload.tenantPhone,
+                  message: msg,
+                );
+              },
+            ),
+            const SizedBox(height: DesignSpacing.s8),
+            AppButton(
+              label: 'Back to Bookings',
+              variant: AppButtonVariant.text,
+              expand: true,
+              onPressed: () => Navigator.of(sheetCtx).pop(),
+            ),
+          ],
+        );
+      },
     );
 
     if (mounted) {
-      Navigator.of(context).maybePop(true);
+      final router = GoRouter.maybeOf(context);
+      if (router != null) {
+        if (router.canPop()) {
+          router.pop(true);
+        } else {
+          router.go('/bookings');
+        }
+      } else {
+        Navigator.of(context).maybePop(true);
+      }
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final canvasBg = isDark
-        ? AppColors.darkBackground
-        : AppColors.lightBackground;
-    final textPrimary = isDark
-        ? AppColors.darkTextPrimary
-        : AppColors.lightTextPrimary;
-    final textSecondary = isDark
-        ? AppColors.darkTextSecondary
-        : AppColors.lightTextSecondary;
+    final c = context.designColors;
+    final t = context.designText;
 
     final propertyId = ref.watch(activePropertyIdProvider) ?? 0;
     final propertyType = ref.watch(activePropertyTypeProvider);
+    final permissionsAsync = ref.watch(permissionsProvider);
     final roomsState = ref.watch(roomsNotifierProvider);
     final rooms = roomsState.rooms;
     _syncInitialSelection(rooms);
@@ -898,160 +844,206 @@ class _CheckInWizardPageState extends ConsumerState<CheckInWizardPage> {
       PropertyType.stay => 'Tourist Stay Booking',
     };
 
-    return Scaffold(
-      backgroundColor: canvasBg,
-      appBar: IosMinimalAppBar(
-        title: wizardTitle,
-        subtitle: 'Step ${_currentStep + 1} of 3',
-        onBack: _previousStep,
-      ),
-      body: Column(
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
-            child: _StepIndicator(currentStep: _currentStep),
+    return ConnectivityGuard(
+      customSkeleton: SingleChildScrollView(
+        child: MaxWidthContainer.form(
+          padding: const EdgeInsets.all(DesignSpacing.s16),
+          child: Column(
+            children: [
+              OfflineState(
+                onRetry: propertyId > 0
+                    ? () => ref
+                          .read(roomsNotifierProvider.notifier)
+                          .loadBoard(propertyId: propertyId, isRefresh: true)
+                    : null,
+              ),
+              const SizedBox(height: DesignSpacing.s16),
+              const SkeletonPulseScope(child: SkeletonLoader.card(lines: 4)),
+            ],
           ),
-          if (_stepError != null)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-              child: Container(
-                padding: const EdgeInsets.all(12),
-                decoration: AppShapes.decoration(
-                  color: AppColors.appleRed.withValues(
-                    alpha: isDark ? 0.2 : 0.1,
-                  ),
-                  radius: AppShapes.chipRadius,
-                  borderColor: AppColors.appleRed.withValues(alpha: 0.4),
+        ),
+      ),
+      child: Scaffold(
+        backgroundColor: c.background,
+        appBar: DrillDownHeader(
+          title: wizardTitle,
+          subtitle: 'Step ${_currentStep + 1} of 3',
+          fallbackRoute: '/bookings',
+          onBack: _previousStep,
+        ),
+        body: permissionsAsync.hasError
+            ? MaxWidthContainer.form(
+                padding: const EdgeInsets.all(DesignSpacing.s16),
+                child: PermissionDeniedState(
+                  title: 'Access Restricted',
+                  message:
+                      'Unable to verify your permissions for booking check-in.',
+                  onRetry: () => ref.invalidate(permissionsProvider),
                 ),
-                child: Row(
-                  children: [
-                    const Icon(
-                      CupertinoIcons.exclamationmark_triangle_fill,
-                      color: AppColors.appleRed,
-                      size: 18,
+              )
+            : Column(
+                children: [
+                  MaxWidthContainer.form(
+                    padding: const EdgeInsets.fromLTRB(
+                      DesignSpacing.s16,
+                      DesignSpacing.s12,
+                      DesignSpacing.s16,
+                      DesignSpacing.s8,
                     ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        _stepError!,
-                        style: TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w500,
-                          color: textPrimary,
+                    child: _StepIndicator(
+                      currentStep: _currentStep,
+                      propertyType: propertyType,
+                    ),
+                  ),
+                  if (_stepError != null)
+                    MaxWidthContainer.form(
+                      padding: const EdgeInsets.fromLTRB(
+                        DesignSpacing.s16,
+                        0,
+                        DesignSpacing.s16,
+                        DesignSpacing.s8,
+                      ),
+                      child: Container(
+                        padding: const EdgeInsets.all(DesignSpacing.s12),
+                        decoration: DesignRadii.decoration(
+                          color: c.danger.background,
+                          radius: DesignRadii.chip,
+                          borderColor: c.danger.border,
+                        ),
+                        child: Row(
+                          children: [
+                            Icon(
+                              CupertinoIcons.exclamationmark_triangle_fill,
+                              color: c.danger.foreground,
+                              size: 18,
+                            ),
+                            const SizedBox(width: DesignSpacing.s8),
+                            Expanded(
+                              child: Text(
+                                _stepError!,
+                                style: t.labelCompact.copyWith(
+                                  color: c.danger.foreground,
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
                       ),
                     ),
-                  ],
-                ),
-              ),
-            ),
-          Expanded(
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.fromLTRB(16, 8, 16, 28),
-              child: switch (_currentStep) {
-                0 => _buildStep1BedAndTariff(
-                  propertyType: propertyType,
-                  rooms: rooms,
-                  isLoadingRooms: roomsState.isLoading,
-                  selectedRoom: selectedRoom,
-                  selectedBed: selectedBed,
-                  isDark: isDark,
-                  textPrimary: textPrimary,
-                  textSecondary: textSecondary,
-                ),
-                1 => _buildStep2TenantAndKyc(
-                  propertyType: propertyType,
-                  isDark: isDark,
-                  textPrimary: textPrimary,
-                  textSecondary: textSecondary,
-                ),
-                _ => _buildStep3ReviewAndConsent(
-                  propertyType: propertyType,
-                  selectedRoom: selectedRoom,
-                  selectedBed: selectedBed,
-                  isDark: isDark,
-                  textPrimary: textPrimary,
-                  textSecondary: textSecondary,
-                ),
-              },
-            ),
-          ),
-          SafeArea(
-            top: false,
-            child: Container(
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
-              decoration: BoxDecoration(
-                color: isDark ? AppColors.darkSurface : AppColors.lightSurface,
-                border: Border(
-                  top: BorderSide(
-                    color: isDark
-                        ? AppColors.darkSeparator
-                        : AppColors.lightGroupedSeparator,
-                    width: 0.5,
-                  ),
-                ),
-              ),
-              child: Row(
-                children: [
-                  if (_currentStep > 0) ...[
-                    Expanded(
-                      flex: 2,
-                      child: IosG2Button(
-                        label: 'Back',
-                        variant: IosG2ButtonVariant.secondary,
-                        onPressed: _isSubmitting ? null : _previousStep,
+                  Expanded(
+                    child: SingleChildScrollView(
+                      padding: const EdgeInsets.only(
+                        top: DesignSpacing.s8,
+                        bottom: DesignSpacing.s24,
+                      ),
+                      child: MaxWidthContainer.form(
+                        child: switch (_currentStep) {
+                          0 => _buildStep1BedAndTariff(
+                            context: context,
+                            propertyId: propertyId,
+                            propertyType: propertyType,
+                            rooms: rooms,
+                            isLoadingRooms: roomsState.isLoading,
+                            roomsError: roomsState.errorMessage,
+                          ),
+                          1 => _buildStep2TenantAndKyc(
+                            context: context,
+                            propertyId: propertyId,
+                            propertyType: propertyType,
+                          ),
+                          _ => _buildStep3ReviewAndConsent(
+                            context: context,
+                            propertyType: propertyType,
+                            selectedRoom: selectedRoom,
+                            selectedBed: selectedBed,
+                          ),
+                        },
                       ),
                     ),
-                    const SizedBox(width: 12),
-                  ],
-                  Expanded(
-                    flex: 4,
-                    child: IosG2Button(
-                      key: Key('wizard_primary_btn_step_$_currentStep'),
-                      label: _currentStep < 2
-                          ? 'Continue'
-                          : (propertyType.usesMonthlyRentFlow
-                                ? 'Confirm Check-In'
-                                : 'Confirm Booking'),
-                      leadingIcon: _currentStep < 2
-                          ? CupertinoIcons.arrow_right
-                          : CupertinoIcons.checkmark_seal_fill,
-                      isLoading: _isSubmitting,
-                      onPressed: _isSubmitting
-                          ? null
-                          : () {
-                              if (_currentStep < 2) {
-                                _nextStep(propertyType);
-                              } else {
-                                _submitCheckIn(
-                                  propertyId,
-                                  propertyType,
-                                  selectedRoom,
-                                  selectedBed,
-                                );
-                              }
-                            },
+                  ),
+                  SafeArea(
+                    top: false,
+                    child: Container(
+                      decoration: BoxDecoration(
+                        color: c.surface,
+                        border: Border(
+                          top: BorderSide(color: c.divider, width: 1),
+                        ),
+                      ),
+                      child: MaxWidthContainer.form(
+                        padding: const EdgeInsets.fromLTRB(
+                          DesignSpacing.s16,
+                          DesignSpacing.s12,
+                          DesignSpacing.s16,
+                          DesignSpacing.s12,
+                        ),
+                        child: Row(
+                          children: [
+                            if (_currentStep > 0) ...[
+                              Expanded(
+                                flex: 2,
+                                child: AppButton(
+                                  label: 'Back',
+                                  variant: AppButtonVariant.secondary,
+                                  expand: true,
+                                  onPressed: _isSubmitting
+                                      ? null
+                                      : _previousStep,
+                                ),
+                              ),
+                              const SizedBox(width: DesignSpacing.s12),
+                            ],
+                            Expanded(
+                              flex: 4,
+                              child: AppButton(
+                                key: Key('wizard_primary_btn_step_$_currentStep'),
+                                label: _currentStep < 2
+                                    ? 'Continue'
+                                    : (propertyType.usesMonthlyRentFlow
+                                          ? 'Confirm Check-In'
+                                          : 'Confirm Booking'),
+                                leadingIcon: _currentStep < 2
+                                    ? CupertinoIcons.arrow_right
+                                    : CupertinoIcons.checkmark_seal_fill,
+                                isLoading: _isSubmitting,
+                                expand: true,
+                                onPressed: _isSubmitting
+                                    ? null
+                                    : () {
+                                        if (_currentStep < 2) {
+                                          _nextStep(propertyType);
+                                        } else {
+                                          _submitCheckIn(
+                                            propertyId,
+                                            propertyType,
+                                            selectedRoom,
+                                            selectedBed,
+                                          );
+                                        }
+                                      },
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
                     ),
                   ),
                 ],
               ),
-            ),
-          ),
-        ],
       ),
     );
   }
 
   Widget _buildStep1BedAndTariff({
+    required BuildContext context,
+    required int propertyId,
     required PropertyType propertyType,
     required List<RoomItemDto> rooms,
     required bool isLoadingRooms,
-    required RoomItemDto? selectedRoom,
-    required BedItemDto? selectedBed,
-    required bool isDark,
-    required Color textPrimary,
-    required Color textSecondary,
+    required String? roomsError,
   }) {
+    final c = context.designColors;
+    final t = context.designText;
     final isBedLevel = propertyType.usesBedLevelOccupancy;
     final unitPrefix = propertyType == PropertyType.stay ? 'Unit' : 'Room';
     final floors = <String>{
@@ -1072,7 +1064,7 @@ class _CheckInWizardPageState extends ConsumerState<CheckInWizardPage> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        IosG2Card(
+        AppCard(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -1082,56 +1074,59 @@ class _CheckInWizardPageState extends ConsumerState<CheckInWizardPage> {
                   PropertyType.hotel => 'Select Available Room',
                   PropertyType.stay => 'Select Available Stay Unit',
                 },
-                style: TextStyle(
-                  fontSize: 16,
+                style: t.titleSmall.copyWith(
+                  color: c.textPrimary,
                   fontWeight: FontWeight.w700,
-                  color: textPrimary,
                 ),
               ),
-              const SizedBox(height: 4),
+              const SizedBox(height: DesignSpacing.s4),
               Text(
                 isBedLevel
                     ? 'Choose a vacant bed to lock under ACID transaction safety.'
                     : 'Choose a whole ${propertyType == PropertyType.stay ? 'tent, cabin, or villa unit' : 'room'} for this nightly reservation.',
-                style: TextStyle(fontSize: 13, color: textSecondary),
+                style: t.body.copyWith(color: c.textSecondary),
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: DesignSpacing.s12),
               if (floors.length > 1) ...[
-                SizedBox(
-                  height: 34,
-                  child: ListView(
-                    scrollDirection: Axis.horizontal,
-                    children: [
-                      _FloorPill(
-                        label: 'All Floors',
-                        selected: _selectedFloorFilter == null,
-                        onTap: () =>
-                            setState(() => _selectedFloorFilter = null),
-                      ),
-                      const SizedBox(width: 8),
-                      for (final floor in floors) ...[
-                        _FloorPill(
-                          label: floor,
-                          selected: _selectedFloorFilter == floor,
-                          onTap: () =>
-                              setState(() => _selectedFloorFilter = floor),
-                        ),
-                        const SizedBox(width: 8),
-                      ],
-                    ],
-                  ),
+                ChipSelector<String?>.single(
+                  scrollable: true,
+                  selected: _selectedFloorFilter,
+                  options: [
+                    const ChipSelectorOption<String?>(
+                      value: null,
+                      label: 'All Floors',
+                    ),
+                    for (final floor in floors)
+                      ChipSelectorOption<String?>(value: floor, label: floor),
+                  ],
+                  onChanged: (next) =>
+                      setState(() => _selectedFloorFilter = next),
                 ),
-                const SizedBox(height: 12),
+                const SizedBox(height: DesignSpacing.s12),
               ],
               if (isLoadingRooms && rooms.isEmpty)
-                const Padding(
-                  padding: EdgeInsets.symmetric(vertical: 20),
-                  child: Center(child: CupertinoActivityIndicator()),
+                const SkeletonPulseScope(child: SkeletonLoader.card(lines: 3))
+              else if (roomsError != null && rooms.isEmpty)
+                ErrorState(
+                  title: 'Could not load available units',
+                  message: roomsError,
+                  onRetry: propertyId > 0
+                      ? () => ref
+                            .read(roomsNotifierProvider.notifier)
+                            .loadBoard(propertyId: propertyId, isRefresh: true)
+                      : null,
                 )
               else if (visibleRooms.isEmpty)
-                Text(
-                  'No units found for the active property.',
-                  style: TextStyle(fontSize: 13.5, color: textSecondary),
+                EmptyState(
+                  icon: CupertinoIcons.bed_double_fill,
+                  title: 'No Units Available',
+                  message: 'No units found for the active property or floor.',
+                  actionLabel: _selectedFloorFilter != null
+                      ? 'Show All Floors'
+                      : null,
+                  onAction: _selectedFloorFilter != null
+                      ? () => setState(() => _selectedFloorFilter = null)
+                      : null,
                 )
               else if (!isBedLevel)
                 Column(
@@ -1148,89 +1143,113 @@ class _CheckInWizardPageState extends ConsumerState<CheckInWizardPage> {
                             .where((b) => b.status == BedStatus.vacant)
                             .firstOrNull ??
                         room.beds.firstOrNull;
+                    final shape = DesignRadii.tileShape(
+                      side: BorderSide(
+                        color: selected
+                            ? c.brandPrimary
+                            : c.statusVacant.border,
+                        width: selected ? 1.5 : 1,
+                      ),
+                    );
                     return Padding(
-                      padding: const EdgeInsets.only(bottom: 10),
-                      child: GestureDetector(
-                        key: Key('wizard_whole_unit_${room.roomId}'),
-                        onTap: () {
-                          HapticFeedback.selectionClick();
-                          final tariff = room.monthlyRent > 0
-                              ? room.monthlyRent
-                              : (primaryBed?.monthlyRent ?? 0);
-                          setState(() {
-                            _selectedRoomId = room.roomId;
-                            _selectedBedId = primaryBed?.bedId;
-                            if (tariff > 0) {
-                              _rentController.text = tariff.round().toString();
-                            }
-                          });
-                        },
-                        child: AnimatedContainer(
-                          duration: const Duration(milliseconds: 160),
-                          padding: const EdgeInsets.all(13),
-                          decoration: AppShapes.decoration(
+                      padding: const EdgeInsets.only(bottom: DesignSpacing.s12),
+                      child: Semantics(
+                        button: true,
+                        selected: selected,
+                        label: '$unitPrefix ${room.roomNumber}',
+                        child: DecoratedBox(
+                          key: Key('wizard_whole_unit_${room.roomId}'),
+                          decoration: ShapeDecoration(
                             color: selected
-                                ? AppColors.brandRose.withValues(
-                                    alpha: isDark ? 0.20 : 0.08,
-                                  )
-                                : (isDark
-                                      ? AppColors.darkElevatedSurface
-                                      : AppColors.lightBackground),
-                            radius: AppShapes.tileRadius,
-                            borderColor: selected
-                                ? AppColors.brandRose
-                                : AppColors.appleGreen.withValues(alpha: 0.30),
+                                ? c.brandContainer
+                                : c.surfaceSecondary,
+                            shape: shape,
                           ),
-                          child: Row(
-                            children: [
-                              Icon(
-                                propertyType == PropertyType.stay
-                                    ? CupertinoIcons.house_alt_fill
-                                    : CupertinoIcons.building_2_fill,
-                                size: 20,
-                                color: selected
-                                    ? AppColors.brandRose
-                                    : AppColors.appleGreen,
-                              ),
-                              const SizedBox(width: 12),
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      '$unitPrefix ${room.roomNumber}${room.roomTypeName.isNotEmpty ? ' · ${room.roomTypeName}' : ''}',
-                                      style: TextStyle(
-                                        fontSize: 14.5,
-                                        fontWeight: FontWeight.w700,
-                                        color: textPrimary,
+                          child: Material(
+                            type: MaterialType.transparency,
+                            shape: shape,
+                            clipBehavior: Clip.antiAlias,
+                            child: InkWell(
+                              customBorder: shape,
+                              hoverColor: c.interactiveHover,
+                              onTap: () {
+                                HapticFeedback.selectionClick();
+                                final tariff = room.monthlyRent > 0
+                                    ? room.monthlyRent
+                                    : (primaryBed?.monthlyRent ?? 0);
+                                setState(() {
+                                  _selectedRoomId = room.roomId;
+                                  _selectedBedId = primaryBed?.bedId;
+                                  if (tariff > 0) {
+                                    _rentController.text = tariff
+                                        .round()
+                                        .toString();
+                                  }
+                                });
+                              },
+                              child: ConstrainedBox(
+                                constraints: const BoxConstraints(
+                                  minHeight: DesignSpacing.minTouchTarget,
+                                ),
+                                child: Padding(
+                                  padding: const EdgeInsets.all(
+                                    DesignSpacing.s12,
+                                  ),
+                                  child: Row(
+                                    children: [
+                                      Icon(
+                                        propertyType == PropertyType.stay
+                                            ? CupertinoIcons.house_alt_fill
+                                            : CupertinoIcons.building_2_fill,
+                                        size: 20,
+                                        color: selected
+                                            ? c.brandText
+                                            : c.statusVacant.foreground,
                                       ),
-                                    ),
-                                    const SizedBox(height: 2),
-                                    Text(
-                                      [
-                                        if (room.floorName.isNotEmpty)
-                                          room.floorName,
-                                        if (room.monthlyRent > 0)
-                                          '${formatInr(room.monthlyRent)}/night',
-                                      ].join(' · '),
-                                      style: TextStyle(
-                                        fontSize: 12.5,
-                                        color: textSecondary,
+                                      const SizedBox(width: DesignSpacing.s12),
+                                      Expanded(
+                                        child: Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: [
+                                            Text(
+                                              '$unitPrefix ${room.roomNumber}${room.roomTypeName.isNotEmpty ? ' · ${room.roomTypeName}' : ''}',
+                                              style: t.bodyStrong.copyWith(
+                                                color: c.textPrimary,
+                                              ),
+                                            ),
+                                            const SizedBox(height: 2),
+                                            Text(
+                                              [
+                                                if (room.floorName.isNotEmpty)
+                                                  room.floorName,
+                                                if (room.monthlyRent > 0)
+                                                  '${formatInr(room.monthlyRent)}/night',
+                                              ].join(' · '),
+                                              style: t.caption
+                                                  .copyWith(
+                                                    color: c.textSecondary,
+                                                  )
+                                                  .tabular,
+                                            ),
+                                          ],
+                                        ),
                                       ),
-                                    ),
-                                  ],
+                                      Icon(
+                                        selected
+                                            ? CupertinoIcons
+                                                  .checkmark_circle_fill
+                                            : CupertinoIcons.circle,
+                                        color: selected
+                                            ? c.brandPrimary
+                                            : c.textSecondary,
+                                        size: 20,
+                                      ),
+                                    ],
+                                  ),
                                 ),
                               ),
-                              Icon(
-                                selected
-                                    ? CupertinoIcons.checkmark_circle_fill
-                                    : CupertinoIcons.circle,
-                                color: selected
-                                    ? AppColors.brandRose
-                                    : textSecondary,
-                                size: 20,
-                              ),
-                            ],
+                            ),
                           ),
                         ),
                       ),
@@ -1250,17 +1269,15 @@ class _CheckInWizardPageState extends ConsumerState<CheckInWizardPage> {
                     if (vacantBeds.isEmpty) return const SizedBox.shrink();
 
                     return Padding(
-                      padding: const EdgeInsets.only(bottom: 10),
+                      padding: const EdgeInsets.only(bottom: DesignSpacing.s12),
                       child: Container(
-                        padding: const EdgeInsets.all(12),
-                        decoration: AppShapes.decoration(
-                          color: isDark
-                              ? AppColors.darkElevatedSurface
-                              : AppColors.lightBackground,
-                          radius: AppShapes.tileRadius,
+                        padding: const EdgeInsets.all(DesignSpacing.s12),
+                        decoration: DesignRadii.decoration(
+                          color: c.surfaceSecondary,
+                          radius: DesignRadii.tile,
                           borderColor: _selectedRoomId == room.roomId
-                              ? AppColors.brandRose.withValues(alpha: 0.45)
-                              : null,
+                              ? c.brandBorder
+                              : c.divider,
                         ),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
@@ -1268,100 +1285,124 @@ class _CheckInWizardPageState extends ConsumerState<CheckInWizardPage> {
                             Row(
                               mainAxisAlignment: MainAxisAlignment.spaceBetween,
                               children: [
-                                Text(
-                                  'Room ${room.roomNumber}${room.floorName.isNotEmpty ? ' · ${room.floorName}' : ''}',
-                                  style: TextStyle(
-                                    fontSize: 14,
-                                    fontWeight: FontWeight.w700,
-                                    color: textPrimary,
+                                Expanded(
+                                  child: Text(
+                                    'Room ${room.roomNumber}${room.floorName.isNotEmpty ? ' · ${room.floorName}' : ''}',
+                                    style: t.bodyStrong.copyWith(
+                                      color: c.textPrimary,
+                                    ),
                                   ),
                                 ),
-                                Text(
-                                  '${vacantBeds.length} vacant',
-                                  style: const TextStyle(
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.w600,
-                                    color: AppColors.appleGreen,
-                                  ),
+                                StatusChip(
+                                  status: DormInStatus.vacant,
+                                  label: '${vacantBeds.length} vacant',
+                                  compact: true,
+                                  showDot: false,
                                 ),
                               ],
                             ),
-                            const SizedBox(height: 8),
+                            const SizedBox(height: DesignSpacing.s8),
                             Wrap(
-                              spacing: 8,
-                              runSpacing: 8,
+                              spacing: DesignSpacing.s8,
+                              runSpacing: DesignSpacing.s8,
                               children: vacantBeds.map((bed) {
                                 final selected =
                                     _selectedRoomId == room.roomId &&
                                     _selectedBedId == bed.bedId;
-                                return GestureDetector(
-                                  key: Key('wizard_bed_tile_${bed.bedId}'),
-                                  onTap: () {
-                                    HapticFeedback.selectionClick();
-                                    final tariff = bed.monthlyRent > 0
-                                        ? bed.monthlyRent
-                                        : room.monthlyRent;
-                                    setState(() {
-                                      _selectedRoomId = room.roomId;
-                                      _selectedBedId = bed.bedId;
-                                      if (tariff > 0) {
-                                        _rentController.text = tariff
-                                            .round()
-                                            .toString();
-                                        if (_depositController.text
-                                            .trim()
-                                            .isEmpty) {
-                                          _depositController.text = tariff
-                                              .round()
-                                              .toString();
-                                        }
-                                      }
-                                    });
-                                  },
-                                  child: AnimatedContainer(
-                                    duration: const Duration(milliseconds: 160),
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 12,
-                                      vertical: 8,
-                                    ),
-                                    decoration: AppShapes.decoration(
-                                      color: selected
-                                          ? AppColors.brandRose
-                                          : (isDark
-                                                ? AppColors.darkSurface
-                                                : AppColors.lightSurface),
-                                      gradient: selected
-                                          ? AppColors.brandRoseGradient
-                                          : null,
-                                      radius: 12,
-                                      borderColor: selected
-                                          ? null
-                                          : AppColors.appleGreen.withValues(
-                                              alpha: 0.35,
-                                            ),
-                                    ),
-                                    child: Row(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        Icon(
-                                          CupertinoIcons.bed_double_fill,
-                                          size: 14,
-                                          color: selected
-                                              ? Colors.white
-                                              : AppColors.appleGreen,
+                                final shape = DesignRadii.chipShape(
+                                  side: selected
+                                      ? BorderSide.none
+                                      : BorderSide(
+                                          color: c.statusVacant.border,
+                                          width: 1,
                                         ),
-                                        const SizedBox(width: 6),
-                                        Text(
-                                          'Bed ${bed.bedNumber}',
-                                          style: TextStyle(
-                                            fontSize: 13,
-                                            fontWeight: FontWeight.w700,
-                                            color: selected
-                                                ? Colors.white
-                                                : textPrimary,
+                                );
+                                return Semantics(
+                                  button: true,
+                                  selected: selected,
+                                  label: 'Bed ${bed.bedNumber}',
+                                  child: DecoratedBox(
+                                    key: Key('wizard_bed_tile_${bed.bedId}'),
+                                    decoration: ShapeDecoration(
+                                      color: selected ? null : c.surface,
+                                      gradient: selected
+                                          ? c.brandGradient
+                                          : null,
+                                      shape: shape,
+                                    ),
+                                    child: Material(
+                                      type: MaterialType.transparency,
+                                      shape: shape,
+                                      clipBehavior: Clip.antiAlias,
+                                      child: InkWell(
+                                        customBorder: shape,
+                                        hoverColor: selected
+                                            ? c.onBrand.withValues(alpha: 0.12)
+                                            : c.interactiveHover,
+                                        onTap: () {
+                                          HapticFeedback.selectionClick();
+                                          final tariff = bed.monthlyRent > 0
+                                              ? bed.monthlyRent
+                                              : room.monthlyRent;
+                                          setState(() {
+                                            _selectedRoomId = room.roomId;
+                                            _selectedBedId = bed.bedId;
+                                            if (tariff > 0) {
+                                              _rentController.text = tariff
+                                                  .round()
+                                                  .toString();
+                                              if (_depositController.text
+                                                  .trim()
+                                                  .isEmpty) {
+                                                _depositController.text = tariff
+                                                    .round()
+                                                    .toString();
+                                              }
+                                            }
+                                          });
+                                        },
+                                        child: ConstrainedBox(
+                                          constraints: const BoxConstraints(
+                                            minHeight:
+                                                DesignSpacing.minTouchTarget,
+                                          ),
+                                          child: Padding(
+                                            padding: const EdgeInsets.symmetric(
+                                              horizontal: DesignSpacing.s12,
+                                              vertical: DesignSpacing.s8,
+                                            ),
+                                            child: Row(
+                                              mainAxisSize: MainAxisSize.min,
+                                              children: [
+                                                Icon(
+                                                  CupertinoIcons
+                                                      .bed_double_fill,
+                                                  size: 14,
+                                                  color: selected
+                                                      ? c.onBrand
+                                                      : c
+                                                            .statusVacant
+                                                            .foreground,
+                                                ),
+                                                const SizedBox(
+                                                  width: DesignSpacing.s8,
+                                                ),
+                                                Text(
+                                                  'Bed ${bed.bedNumber}',
+                                                  style: t.labelCompact
+                                                      .copyWith(
+                                                        fontWeight:
+                                                            FontWeight.w700,
+                                                        color: selected
+                                                            ? c.onBrand
+                                                            : c.textPrimary,
+                                                      ),
+                                                ),
+                                              ],
+                                            ),
                                           ),
                                         ),
-                                      ],
+                                      ),
                                     ),
                                   ),
                                 );
@@ -1376,141 +1417,52 @@ class _CheckInWizardPageState extends ConsumerState<CheckInWizardPage> {
             ],
           ),
         ),
-        const SizedBox(height: 14),
-        IosG2Card(
+        const SizedBox(height: DesignSpacing.s16),
+        AppCard(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Text(
                 'Stay Dates & Tariff',
-                style: TextStyle(
-                  fontSize: 16,
+                style: t.titleSmall.copyWith(
+                  color: c.textPrimary,
                   fontWeight: FontWeight.w700,
-                  color: textPrimary,
                 ),
               ),
-              const SizedBox(height: 12),
-              Row(
-                children: [
-                  Expanded(
-                    child: GestureDetector(
-                      onTap: _pickCheckInDate,
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 14,
-                          vertical: 13,
-                        ),
-                        decoration: AppShapes.decoration(
-                          color: isDark
-                              ? AppColors.darkElevatedSurface
-                              : AppColors.lightBackground,
-                          radius: AppShapes.inputRadius,
-                          borderColor: isDark
-                              ? AppColors.darkBorder
-                              : AppColors.lightBorder,
-                        ),
-                        child: Row(
-                          children: [
-                            const Icon(
-                              CupertinoIcons.calendar,
-                              size: 18,
-                              color: AppColors.brandRose,
-                            ),
-                            const SizedBox(width: 10),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    'Check-In Date',
-                                    style: TextStyle(
-                                      fontSize: 11.5,
-                                      color: textSecondary,
-                                    ),
-                                  ),
-                                  Text(
-                                    _formatDate(_checkInDate),
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(
-                                      fontSize: 14.5,
-                                      fontWeight: FontWeight.w700,
-                                      color: textPrimary,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ),
-                  if (!isBedLevel) ...[
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: GestureDetector(
-                        key: const Key('wizard_checkout_date_picker'),
-                        onTap: _pickCheckOutDate,
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 14,
-                            vertical: 13,
-                          ),
-                          decoration: AppShapes.decoration(
-                            color: isDark
-                                ? AppColors.darkElevatedSurface
-                                : AppColors.lightBackground,
-                            radius: AppShapes.inputRadius,
-                            borderColor: isDark
-                                ? AppColors.darkBorder
-                                : AppColors.lightBorder,
-                          ),
-                          child: Row(
-                            children: [
-                              const Icon(
-                                CupertinoIcons.calendar_today,
-                                size: 18,
-                                color: AppColors.appleBlue,
-                              ),
-                              const SizedBox(width: 10),
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      'Check-Out ($_stayNights N)',
-                                      style: TextStyle(
-                                        fontSize: 11.5,
-                                        color: textSecondary,
-                                      ),
-                                    ),
-                                    Text(
-                                      _formatDate(_checkOutDate),
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: TextStyle(
-                                        fontSize: 14.5,
-                                        fontWeight: FontWeight.w700,
-                                        color: textPrimary,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ),
-                  ],
-                ],
+              const SizedBox(height: DesignSpacing.s12),
+              DatePresetPicker(
+                label: 'Check-In Date',
+                selectedDate: _checkInDate,
+                onDateChanged: (dt) {
+                  setState(() {
+                    _checkInDate = dt;
+                    if (!_checkOutDate.isAfter(_checkInDate)) {
+                      _checkOutDate = _checkInDate.add(const Duration(days: 1));
+                    }
+                  });
+                },
               ),
-              const SizedBox(height: 12),
+              if (!isBedLevel) ...[
+                const SizedBox(height: DesignSpacing.s16),
+                DatePresetPicker(
+                  key: const Key('wizard_checkout_date_picker'),
+                  label: 'Check-Out ($_stayNights N)',
+                  selectedDate: _checkOutDate,
+                  referenceDate: _checkInDate,
+                  firstDate: _checkInDate.add(const Duration(days: 1)),
+                  onDateChanged: (dt) {
+                    final minOut = _checkInDate.add(const Duration(days: 1));
+                    setState(() {
+                      _checkOutDate = dt.isAfter(_checkInDate) ? dt : minOut;
+                    });
+                  },
+                ),
+              ],
+              const SizedBox(height: DesignSpacing.s16),
               Row(
                 children: [
                   Expanded(
-                    child: IosG2TextField(
+                    child: AppTextField(
                       key: const Key('wizard_rent_field'),
                       controller: _rentController,
                       label: propertyType.usesMonthlyRentFlow
@@ -1524,9 +1476,9 @@ class _CheckInWizardPageState extends ConsumerState<CheckInWizardPage> {
                       onChanged: (_) => setState(() {}),
                     ),
                   ),
-                  const SizedBox(width: 12),
+                  const SizedBox(width: DesignSpacing.s12),
                   Expanded(
-                    child: IosG2TextField(
+                    child: AppTextField(
                       key: const Key('wizard_deposit_field'),
                       controller: _depositController,
                       label: 'Security Deposit (₹)',
@@ -1538,43 +1490,37 @@ class _CheckInWizardPageState extends ConsumerState<CheckInWizardPage> {
                 ],
               ),
               if (!isBedLevel && rateValue > 0) ...[
-                const SizedBox(height: 10),
+                const SizedBox(height: DesignSpacing.s12),
                 Container(
                   padding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 9,
+                    horizontal: DesignSpacing.s12,
+                    vertical: DesignSpacing.s8,
                   ),
-                  decoration: AppShapes.decoration(
-                    color: AppColors.appleBlue.withValues(
-                      alpha: isDark ? 0.18 : 0.08,
-                    ),
-                    radius: 10,
+                  decoration: DesignRadii.decoration(
+                    color: c.info.background,
+                    radius: DesignRadii.chip,
+                    borderColor: c.info.border,
                   ),
                   child: Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
                       Text(
                         '$_stayNights night${_stayNights > 1 ? 's' : ''} × ${formatInr(rateValue)}',
-                        style: const TextStyle(
-                          fontSize: 12.5,
-                          fontWeight: FontWeight.w600,
-                          color: AppColors.appleBlue,
-                        ),
+                        style: t.labelCompact
+                            .copyWith(color: c.info.foreground)
+                            .tabular,
                       ),
-                      Text(
-                        formatInr(estimatedStayTotal),
-                        style: const TextStyle(
-                          fontSize: 13.5,
-                          fontWeight: FontWeight.w800,
-                          color: AppColors.appleBlue,
-                        ),
+                      AmountText(
+                        amount: estimatedStayTotal,
+                        size: AmountTextSize.body,
+                        color: c.info.foreground,
                       ),
                     ],
                   ),
                 ),
               ],
-              const SizedBox(height: 12),
-              IosG2TextField(
+              const SizedBox(height: DesignSpacing.s12),
+              AppTextField(
                 key: const Key('wizard_advance_field'),
                 controller: _advanceController,
                 label: 'Advance Paid Today (₹)',
@@ -1590,11 +1536,12 @@ class _CheckInWizardPageState extends ConsumerState<CheckInWizardPage> {
   }
 
   Widget _buildStep2TenantAndKyc({
+    required BuildContext context,
+    required int propertyId,
     required PropertyType propertyType,
-    required bool isDark,
-    required Color textPrimary,
-    required Color textSecondary,
   }) {
+    final c = context.designColors;
+    final t = context.designText;
     final aadhaarDigits = AadhaarPrivacyHelper.digitsOnly(
       _aadhaarController.text,
     );
@@ -1603,7 +1550,7 @@ class _CheckInWizardPageState extends ConsumerState<CheckInWizardPage> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        IosG2Card(
+        AppCard(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -1611,22 +1558,22 @@ class _CheckInWizardPageState extends ConsumerState<CheckInWizardPage> {
                 propertyType.usesMonthlyRentFlow
                     ? 'Resident Identity'
                     : 'Guest Identity',
-                style: TextStyle(
-                  fontSize: 16,
+                style: t.titleSmall.copyWith(
+                  color: c.textPrimary,
                   fontWeight: FontWeight.w700,
-                  color: textPrimary,
                 ),
               ),
-              const SizedBox(height: 12),
-              IosG2TextField(
+              const SizedBox(height: DesignSpacing.s12),
+              AppTextField(
                 key: const Key('wizard_name_field'),
                 controller: _nameController,
                 label: 'Full Name *',
                 hintText: 'e.g. Aarav Sharma',
                 prefixIcon: CupertinoIcons.person_fill,
+                maxLength: FormValidators.maxNameLength,
               ),
-              const SizedBox(height: 12),
-              IosG2TextField(
+              const SizedBox(height: DesignSpacing.s12),
+              AppTextField(
                 key: const Key('wizard_phone_field'),
                 controller: _phoneController,
                 label: 'Mobile Number *',
@@ -1634,16 +1581,18 @@ class _CheckInWizardPageState extends ConsumerState<CheckInWizardPage> {
                 prefixIcon: CupertinoIcons.phone_fill,
                 keyboardType: TextInputType.phone,
               ),
-              const SizedBox(height: 12),
-              IosG2TextField(
+              const SizedBox(height: DesignSpacing.s12),
+              AppTextField(
                 controller: _emailController,
                 label: 'Email Address (Optional)',
-                hintText: 'resident@example.com',
+                hintText: propertyType.usesMonthlyRentFlow
+                    ? 'resident@example.com'
+                    : 'guest@example.com',
                 prefixIcon: CupertinoIcons.mail_solid,
                 keyboardType: TextInputType.emailAddress,
               ),
-              const SizedBox(height: 12),
-              IosG2TextField(
+              const SizedBox(height: DesignSpacing.s12),
+              AppTextField(
                 controller: _emergencyController,
                 label: 'Emergency / Guardian Contact',
                 hintText: 'Parent or local guardian phone',
@@ -1653,11 +1602,9 @@ class _CheckInWizardPageState extends ConsumerState<CheckInWizardPage> {
             ],
           ),
         ),
-        const SizedBox(height: 14),
-        IosG2Card(
-          borderColor: _digiLockerVerified
-              ? AppColors.appleGreen.withValues(alpha: 0.45)
-              : null,
+        const SizedBox(height: DesignSpacing.s16),
+        AppCard(
+          borderColor: _digiLockerVerified ? c.success.border : null,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -1668,94 +1615,81 @@ class _CheckInWizardPageState extends ConsumerState<CheckInWizardPage> {
                         ? CupertinoIcons.checkmark_seal_fill
                         : CupertinoIcons.lock_shield_fill,
                     color: _digiLockerVerified
-                        ? AppColors.appleGreen
-                        : AppColors.brandRose,
+                        ? c.success.foreground
+                        : c.brandText,
                     size: 18,
                   ),
-                  const SizedBox(width: 8),
+                  const SizedBox(width: DesignSpacing.s8),
                   Expanded(
                     child: Text(
                       'DigiLocker Zero-Raw-ID Verification',
-                      style: TextStyle(
-                        fontSize: 16,
+                      style: t.titleSmall.copyWith(
+                        color: c.textPrimary,
                         fontWeight: FontWeight.w700,
-                        color: textPrimary,
                       ),
                     ),
                   ),
                 ],
               ),
-              const SizedBox(height: 4),
+              const SizedBox(height: DesignSpacing.s4),
               Text(
                 'Zero raw Aadhaar numbers or ID scans are stored locally. Only the verified flag, full name, and issuer token are recorded.',
-                style: TextStyle(fontSize: 12.5, color: textSecondary),
+                style: t.caption.copyWith(color: c.textSecondary),
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: DesignSpacing.s12),
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
                   Expanded(
                     child: Text(
                       'Require DigiLocker before check-in',
-                      style: TextStyle(
-                        fontSize: 13.5,
-                        fontWeight: FontWeight.w600,
-                        color: textPrimary,
-                      ),
+                      style: t.bodyStrong.copyWith(color: c.textPrimary),
                     ),
                   ),
                   Switch.adaptive(
                     value: _enforceDigiLockerGate,
-                    onChanged: (v) => setState(() => _enforceDigiLockerGate = v),
+                    activeTrackColor: c.brandPrimary,
+                    onChanged: (v) =>
+                        setState(() => _enforceDigiLockerGate = v),
                   ),
                 ],
               ),
-              const SizedBox(height: 8),
+              const SizedBox(height: DesignSpacing.s8),
               if (_digiLockerVerified)
                 Container(
-                  padding: const EdgeInsets.all(10),
-                  decoration: AppShapes.decoration(
-                    color: AppColors.appleGreen.withValues(alpha: isDark ? 0.16 : 0.08),
-                    radius: 10,
+                  padding: const EdgeInsets.all(DesignSpacing.s12),
+                  decoration: DesignRadii.decoration(
+                    color: c.success.background,
+                    radius: DesignRadii.chip,
+                    borderColor: c.success.border,
                   ),
                   child: Text(
                     'Verified via DigiLocker · Token: ${_digiLockerIssuerToken ?? 'ISSUER-VERIFIED'}',
-                    style: const TextStyle(
-                      fontSize: 12.5,
+                    style: t.labelCompact.copyWith(
                       fontWeight: FontWeight.w700,
-                      color: AppColors.appleGreen,
+                      color: c.success.foreground,
                     ),
                   ),
                 )
               else
-                IosG2Button(
+                AppButton(
                   label: 'Verify Identity via DigiLocker',
                   leadingIcon: CupertinoIcons.checkmark_shield_fill,
                   isLoading: _isVerifyingDigiLocker,
+                  expand: true,
                   onPressed: _isVerifyingDigiLocker
                       ? null
-                      : () => _verifyViaDigiLocker(
-                            ref.read(activePropertyIdProvider) ?? 0,
-                          ),
+                      : () => _verifyViaDigiLocker(propertyId, propertyType),
                 ),
-              const SizedBox(height: 14),
-              Divider(
-                height: 1,
-                color: isDark
-                    ? AppColors.darkSeparator
-                    : AppColors.lightGroupedSeparator,
-              ),
-              const SizedBox(height: 12),
+              const SizedBox(height: DesignSpacing.s16),
+              Divider(height: 1, color: c.divider),
+              const SizedBox(height: DesignSpacing.s12),
               Text(
                 'Optional Masked Aadhaar Reference (DPDP 2023)',
-                style: TextStyle(
-                  fontSize: 13.5,
-                  fontWeight: FontWeight.w600,
-                  color: textPrimary,
-                ),
+                style: t.bodyStrong.copyWith(color: c.textPrimary),
               ),
-              const SizedBox(height: 8),
-              IosG2TextField(
+              const SizedBox(height: DesignSpacing.s8),
+              AppTextField(
                 key: const Key('wizard_aadhaar_field'),
                 controller: _aadhaarController,
                 label: '12-Digit Aadhaar Number',
@@ -1769,127 +1703,115 @@ class _CheckInWizardPageState extends ConsumerState<CheckInWizardPage> {
                 onChanged: (_) => setState(() {}),
               ),
               if (aadhaarValid) ...[
-                const SizedBox(height: 8),
+                const SizedBox(height: DesignSpacing.s8),
                 Container(
                   padding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 8,
+                    horizontal: DesignSpacing.s12,
+                    vertical: DesignSpacing.s8,
                   ),
-                  decoration: AppShapes.decoration(
-                    color: AppColors.appleGreen.withValues(
-                      alpha: isDark ? 0.16 : 0.08,
-                    ),
-                    radius: 10,
+                  decoration: DesignRadii.decoration(
+                    color: c.success.background,
+                    radius: DesignRadii.chip,
+                    borderColor: c.success.border,
                   ),
                   child: Row(
                     children: [
-                      const Icon(
+                      Icon(
                         CupertinoIcons.checkmark_shield_fill,
                         size: 16,
-                        color: AppColors.appleGreen,
+                        color: c.success.foreground,
                       ),
-                      const SizedBox(width: 8),
-                      Text(
-                        'Masked Preview: ${AadhaarPrivacyHelper.mask(aadhaarDigits)}',
-                        style: const TextStyle(
-                          fontSize: 12.5,
-                          fontWeight: FontWeight.w700,
-                          color: AppColors.appleGreen,
+                      const SizedBox(width: DesignSpacing.s8),
+                      Expanded(
+                        child: Text(
+                          'Masked Preview: ${AadhaarPrivacyHelper.mask(aadhaarDigits)}',
+                          style: t.labelCompact.copyWith(
+                            fontWeight: FontWeight.w700,
+                            color: c.success.foreground,
+                          ),
                         ),
                       ),
                     ],
                   ),
                 ),
               ],
-              const SizedBox(height: 14),
-              GestureDetector(
+              const SizedBox(height: DesignSpacing.s16),
+              AppCard(
                 onTap: _openKycSourceSheet,
-                child: Container(
-                  padding: const EdgeInsets.all(14),
-                  decoration: AppShapes.decoration(
-                    color: isDark
-                        ? AppColors.darkElevatedSurface
-                        : AppColors.lightBackground,
-                    radius: AppShapes.tileRadius,
-                    borderColor: _kycFilePath != null
-                        ? AppColors.appleGreen.withValues(alpha: 0.45)
-                        : (isDark
-                              ? AppColors.darkBorder
-                              : AppColors.lightBorder),
-                  ),
-                  child: Row(
-                    children: [
-                      Icon(
-                        _kycFilePath != null
-                            ? CupertinoIcons.doc_checkmark_fill
-                            : CupertinoIcons.cloud_upload_fill,
-                        color: _kycFilePath != null
-                            ? AppColors.appleGreen
-                            : AppColors.brandRose,
-                        size: 22,
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              _kycFileName ??
-                                  'Upload KYC ID Document (Optional)',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontSize: 14,
-                                fontWeight: FontWeight.w600,
-                                color: textPrimary,
-                              ),
-                            ),
-                            Text(
-                              _kycFileBytes != null
-                                  ? '${(_kycFileBytes! / 1024).toStringAsFixed(0)} KB · Ready for encrypted upload'
-                                  : 'JPEG, PNG, WebP, or PDF · Max 5 MB',
-                              style: TextStyle(
-                                fontSize: 12,
-                                color: textSecondary,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      if (_kycFilePath != null)
-                        IconButton(
-                          icon: Icon(
-                            CupertinoIcons.xmark_circle_fill,
-                            size: 18,
-                            color: textSecondary,
+                padding: const EdgeInsets.all(DesignSpacing.s12),
+                radius: DesignRadii.tile,
+                backgroundColor: c.surfaceSecondary,
+                borderColor: _kycFilePath != null ? c.success.border : c.border,
+                semanticsLabel: _kycFileName ?? 'Upload KYC ID Document',
+                child: Row(
+                  children: [
+                    Icon(
+                      _kycFilePath != null
+                          ? CupertinoIcons.doc_checkmark_fill
+                          : CupertinoIcons.cloud_upload_fill,
+                      color: _kycFilePath != null
+                          ? c.success.foreground
+                          : c.brandText,
+                      size: 22,
+                    ),
+                    const SizedBox(width: DesignSpacing.s12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            _kycFileName ?? 'Upload KYC ID Document (Optional)',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: t.bodyStrong.copyWith(color: c.textPrimary),
                           ),
-                          onPressed: () {
-                            setState(() {
-                              _kycFilePath = null;
-                              _kycFileBytesData = null;
-                              _kycFileName = null;
-                              _kycFileBytes = null;
-                            });
-                          },
-                        )
-                      else
-                        Icon(
-                          CupertinoIcons.chevron_right,
-                          size: 16,
-                          color: textSecondary,
+                          Text(
+                            _kycFileBytes != null
+                                ? '${(_kycFileBytes! / 1024).toStringAsFixed(0)} KB · Ready for encrypted upload'
+                                : 'JPEG, PNG, WebP, or PDF · Max 5 MB',
+                            style: t.caption.copyWith(color: c.textSecondary),
+                          ),
+                        ],
+                      ),
+                    ),
+                    if (_kycFilePath != null)
+                      IconButton(
+                        tooltip: 'Remove KYC file',
+                        constraints: const BoxConstraints(
+                          minWidth: DesignSpacing.minTouchTarget,
+                          minHeight: DesignSpacing.minTouchTarget,
                         ),
-                    ],
-                  ),
+                        icon: Icon(
+                          CupertinoIcons.xmark_circle_fill,
+                          size: 18,
+                          color: c.textSecondary,
+                        ),
+                        onPressed: () {
+                          KycTempCleaner.zeroizeBytes(_kycFileBytesData);
+                          setState(() {
+                            _kycFilePath = null;
+                            _kycFileBytesData = null;
+                            _kycFileName = null;
+                            _kycFileBytes = null;
+                          });
+                        },
+                      )
+                    else
+                      Icon(
+                        CupertinoIcons.chevron_right,
+                        size: 16,
+                        color: c.textSecondary,
+                      ),
+                  ],
                 ),
               ),
               if (_kycValidationError != null) ...[
-                const SizedBox(height: 8),
+                const SizedBox(height: DesignSpacing.s8),
                 Text(
                   _kycValidationError!,
-                  style: const TextStyle(
-                    fontSize: 12.5,
-                    color: AppColors.appleRed,
-                    fontWeight: FontWeight.w500,
+                  style: t.caption.copyWith(
+                    color: c.danger.foreground,
+                    fontWeight: FontWeight.w600,
                   ),
                 ),
               ],
@@ -1901,13 +1823,13 @@ class _CheckInWizardPageState extends ConsumerState<CheckInWizardPage> {
   }
 
   Widget _buildStep3ReviewAndConsent({
+    required BuildContext context,
     required PropertyType propertyType,
     required RoomItemDto? selectedRoom,
     required BedItemDto? selectedBed,
-    required bool isDark,
-    required Color textPrimary,
-    required Color textSecondary,
   }) {
+    final c = context.designColors;
+    final t = context.designText;
     final isBedLevel = propertyType.usesBedLevelOccupancy;
     final unitPrefix = propertyType == PropertyType.stay ? 'Unit' : 'Room';
     final rent =
@@ -1922,10 +1844,14 @@ class _CheckInWizardPageState extends ConsumerState<CheckInWizardPage> {
         ? AadhaarPrivacyHelper.mask(_aadhaarController.text.trim())
         : 'Not Provided';
 
+    final consentDescription = isBedLevel
+        ? 'I confirm the resident agrees to property house rules, security deposit terms, and encrypted KYC processing under the DPDP Act 2023.'
+        : 'I confirm the guest agrees to property rules, booking terms, and encrypted KYC processing under the DPDP Act 2023.';
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        IosG2Card(
+        AppCard(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -1933,13 +1859,12 @@ class _CheckInWizardPageState extends ConsumerState<CheckInWizardPage> {
                 isBedLevel
                     ? 'Check-In Review Summary'
                     : 'Booking Review Summary',
-                style: TextStyle(
-                  fontSize: 16,
+                style: t.titleSmall.copyWith(
+                  color: c.textPrimary,
                   fontWeight: FontWeight.w700,
-                  color: textPrimary,
                 ),
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: DesignSpacing.s12),
               _ReviewRow(
                 label: 'Unit Assigned',
                 value: isBedLevel
@@ -1949,12 +1874,13 @@ class _CheckInWizardPageState extends ConsumerState<CheckInWizardPage> {
               ),
               _ReviewRow(
                 label: 'Check-In Date',
-                value: _formatDate(_checkInDate),
+                value: DatePresetPicker.formatDisplayDate(_checkInDate),
               ),
               if (!isBedLevel)
                 _ReviewRow(
                   label: 'Check-Out Date',
-                  value: '${_formatDate(_checkOutDate)} ($_stayNights N)',
+                  value:
+                      '${DatePresetPicker.formatDisplayDate(_checkOutDate)} ($_stayNights N)',
                 ),
               _ReviewRow(
                 label: isBedLevel ? 'Resident Name' : 'Guest Name',
@@ -1965,11 +1891,13 @@ class _CheckInWizardPageState extends ConsumerState<CheckInWizardPage> {
                 label: 'DigiLocker KYC',
                 value: _digiLockerVerified
                     ? 'Verified (${_digiLockerIssuerToken ?? 'OK'})'
-                    : (_enforceDigiLockerGate ? 'Required (Pending)' : 'Not Verified'),
+                    : (_enforceDigiLockerGate
+                          ? 'Required (Pending)'
+                          : 'Not Verified'),
                 bold: true,
                 accent: _digiLockerVerified
-                    ? AppColors.appleGreen
-                    : (_enforceDigiLockerGate ? AppColors.appleRed : null),
+                    ? c.success.foreground
+                    : (_enforceDigiLockerGate ? c.danger.foreground : null),
               ),
               _ReviewRow(
                 key: const Key('wizard_review_masked_aadhaar'),
@@ -1980,46 +1908,54 @@ class _CheckInWizardPageState extends ConsumerState<CheckInWizardPage> {
               if (_kycFileName != null)
                 _ReviewRow(label: 'KYC File', value: _kycFileName!),
               Padding(
-                padding: const EdgeInsets.symmetric(vertical: 10),
-                child: Divider(
-                  height: 1,
-                  color: isDark
-                      ? AppColors.darkSeparator
-                      : AppColors.lightGroupedSeparator,
+                padding: const EdgeInsets.symmetric(
+                  vertical: DesignSpacing.s12,
                 ),
+                child: Divider(height: 1, color: c.divider),
               ),
               if (isBedLevel)
-                _ReviewRow(label: 'Monthly Rent', value: formatInr(rent))
+                _ReviewRow(
+                  label: 'Monthly Rent',
+                  value: formatInr(rent),
+                  tabular: true,
+                )
               else ...[
-                _ReviewRow(label: 'Nightly Rate', value: formatInr(rent)),
+                _ReviewRow(
+                  label: 'Nightly Rate',
+                  value: formatInr(rent),
+                  tabular: true,
+                ),
                 _ReviewRow(
                   label: 'Stay Total ($_stayNights N)',
                   value: formatInr(rent * _stayNights),
                   bold: true,
+                  tabular: true,
                 ),
               ],
-              _ReviewRow(label: 'Security Deposit', value: formatInr(deposit)),
+              _ReviewRow(
+                label: 'Security Deposit',
+                value: formatInr(deposit),
+                tabular: true,
+              ),
               _ReviewRow(
                 label: 'Advance Paid',
                 value: formatInr(advance),
                 bold: true,
-                accent: AppColors.appleGreen,
+                tabular: true,
+                accent: c.success.foreground,
               ),
             ],
           ),
         ),
-        const SizedBox(height: 14),
-        IosG2Card(
+        const SizedBox(height: DesignSpacing.s16),
+        AppCard(
           onTap: () {
             HapticFeedback.selectionClick();
             setState(() => _consentAccepted = !_consentAccepted);
           },
-          borderColor: _consentAccepted
-              ? AppColors.appleGreen.withValues(alpha: 0.45)
-              : null,
-          backgroundColor: _consentAccepted
-              ? AppColors.appleGreen.withValues(alpha: isDark ? 0.14 : 0.06)
-              : null,
+          borderColor: _consentAccepted ? c.success.border : null,
+          backgroundColor: _consentAccepted ? c.success.background : null,
+          semanticsLabel: 'Digital House Rules and DPDP Act 2023 Consent',
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -2029,31 +1965,23 @@ class _CheckInWizardPageState extends ConsumerState<CheckInWizardPage> {
                     : CupertinoIcons.square,
                 key: const Key('wizard_consent_checkbox'),
                 color: _consentAccepted
-                    ? AppColors.appleGreen
-                    : textSecondary,
+                    ? c.success.foreground
+                    : c.textSecondary,
                 size: 24,
               ),
-              const SizedBox(width: 12),
+              const SizedBox(width: DesignSpacing.s12),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
                       'Digital House Rules & DPDP Act 2023 Consent',
-                      style: TextStyle(
-                        fontSize: 14.5,
-                        fontWeight: FontWeight.w700,
-                        color: textPrimary,
-                      ),
+                      style: t.bodyStrong.copyWith(color: c.textPrimary),
                     ),
-                    const SizedBox(height: 4),
+                    const SizedBox(height: DesignSpacing.s4),
                     Text(
-                      'I confirm the resident agrees to PG house rules, security deposit terms, and encrypted KYC processing under the DPDP Act 2023.',
-                      style: TextStyle(
-                        fontSize: 12.5,
-                        height: 1.35,
-                        color: textSecondary,
-                      ),
+                      consentDescription,
+                      style: t.caption.copyWith(color: c.textSecondary),
                     ),
                   ],
                 ),
@@ -2068,13 +1996,15 @@ class _CheckInWizardPageState extends ConsumerState<CheckInWizardPage> {
 
 class _StepIndicator extends StatelessWidget {
   final int currentStep;
+  final PropertyType propertyType;
 
-  const _StepIndicator({required this.currentStep});
+  const _StepIndicator({required this.currentStep, required this.propertyType});
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    const labels = ['1. Bed', '2. Tenant & KYC', '3. Consent'];
+    final c = context.designColors;
+    final t = context.designText;
+    final labels = CheckInWizardPage.stepLabelsFor(propertyType);
 
     return Row(
       children: List.generate(labels.length, (index) {
@@ -2082,42 +2012,42 @@ class _StepIndicator extends StatelessWidget {
         final completed = index < currentStep;
         return Expanded(
           child: Padding(
-            padding: EdgeInsets.only(right: index < labels.length - 1 ? 8 : 0),
-            child: Container(
-              padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 6),
-              decoration: AppShapes.decoration(
-                color: active
-                    ? AppColors.brandRose
-                    : completed
-                    ? AppColors.appleGreen.withValues(
-                        alpha: isDark ? 0.22 : 0.12,
-                      )
-                    : (isDark ? AppColors.darkSurface : AppColors.lightSurface),
-                gradient: active ? AppColors.brandRoseGradient : null,
-                radius: 12,
-                borderColor: active
-                    ? null
-                    : (completed
-                          ? AppColors.appleGreen.withValues(alpha: 0.4)
-                          : (isDark
-                                ? AppColors.darkSeparator
-                                : AppColors.lightGroupedSeparator)),
-              ),
-              child: Text(
-                labels[index],
-                textAlign: TextAlign.center,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w700,
+            padding: EdgeInsets.only(
+              right: index < labels.length - 1 ? DesignSpacing.s8 : 0,
+            ),
+            child: Semantics(
+              label:
+                  '${labels[index]}${active ? ', current step' : (completed ? ', completed' : '')}',
+              child: Container(
+                padding: const EdgeInsets.symmetric(
+                  vertical: DesignSpacing.s8,
+                  horizontal: DesignSpacing.s8,
+                ),
+                decoration: DesignRadii.decoration(
                   color: active
-                      ? Colors.white
+                      ? null
                       : completed
-                      ? AppColors.appleGreen
-                      : (isDark
-                            ? AppColors.darkTextSecondary
-                            : AppColors.lightTextSecondary),
+                      ? c.success.background
+                      : c.surface,
+                  gradient: active ? c.brandGradient : null,
+                  radius: DesignRadii.chip,
+                  borderColor: active
+                      ? null
+                      : (completed ? c.success.border : c.divider),
+                ),
+                child: Text(
+                  labels[index],
+                  textAlign: TextAlign.center,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: t.caption.copyWith(
+                    fontWeight: FontWeight.w700,
+                    color: active
+                        ? c.onBrand
+                        : completed
+                        ? c.success.foreground
+                        : c.textSecondary,
+                  ),
                 ),
               ),
             ),
@@ -2128,56 +2058,11 @@ class _StepIndicator extends StatelessWidget {
   }
 }
 
-class _FloorPill extends StatelessWidget {
-  final String label;
-  final bool selected;
-  final VoidCallback onTap;
-
-  const _FloorPill({
-    required this.label,
-    required this.selected,
-    required this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    return GestureDetector(
-      onTap: () {
-        HapticFeedback.selectionClick();
-        onTap();
-      },
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-        decoration: AppShapes.decoration(
-          color: selected
-              ? AppColors.brandRose
-              : (isDark
-                    ? AppColors.darkElevatedSurface
-                    : AppColors.lightBackground),
-          radius: 10,
-        ),
-        child: Text(
-          label,
-          style: TextStyle(
-            fontSize: 12.5,
-            fontWeight: FontWeight.w600,
-            color: selected
-                ? Colors.white
-                : (isDark
-                      ? AppColors.darkTextPrimary
-                      : AppColors.lightTextPrimary),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
 class _ReviewRow extends StatelessWidget {
   final String label;
   final String value;
   final bool bold;
+  final bool tabular;
   final Color? accent;
 
   const _ReviewRow({
@@ -2185,34 +2070,29 @@ class _ReviewRow extends StatelessWidget {
     required this.label,
     required this.value,
     this.bold = false,
+    this.tabular = false,
     this.accent,
   });
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final textPrimary = isDark
-        ? AppColors.darkTextPrimary
-        : AppColors.lightTextPrimary;
-    final textSecondary = isDark
-        ? AppColors.darkTextSecondary
-        : AppColors.lightTextSecondary;
+    final c = context.designColors;
+    final t = context.designText;
+    final valueStyle = (bold ? t.bodyStrong : t.body).copyWith(
+      color: accent ?? c.textPrimary,
+    );
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 5),
+      padding: const EdgeInsets.symmetric(vertical: DesignSpacing.s4),
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          Text(label, style: TextStyle(fontSize: 13.5, color: textSecondary)),
-          const SizedBox(width: 12),
+          Text(label, style: t.body.copyWith(color: c.textSecondary)),
+          const SizedBox(width: DesignSpacing.s12),
           Flexible(
             child: Text(
               value,
               textAlign: TextAlign.end,
-              style: TextStyle(
-                fontSize: 14,
-                fontWeight: bold ? FontWeight.w700 : FontWeight.w600,
-                color: accent ?? textPrimary,
-              ),
+              style: tabular ? valueStyle.tabular : valueStyle,
             ),
           ),
         ],
