@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
+import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -37,6 +38,7 @@ import 'package:admin_app/features/dashboard/domain/repositories/i_dashboard_rep
 import 'package:admin_app/features/dashboard/infrastructure/cache/dashboard_snapshot_cache.dart';
 import 'package:admin_app/features/dashboard/infrastructure/dtos/dashboard_dtos.dart';
 import 'package:admin_app/features/dashboard/presentation/pages/dashboard_page.dart';
+import 'package:admin_app/features/dashboard/presentation/widgets/priority/secondary_analytics_section.dart';
 import 'package:admin_app/features/rooms/application/rooms_notifier.dart';
 
 class _OnlineConnectivityService implements IConnectivityService {
@@ -810,6 +812,74 @@ void main() {
         );
         await tester.pump();
         expect(childBuilds, initialBuilds);
+      },
+    );
+  });
+
+  group('P1-5 — Memoized Charts, RepaintBoundary & Zero Swap Animation', () {
+    testWidgets(
+      'SecondaryAnalyticsSection memoizes LineChartData across parent rebuilds, wraps in RepaintBoundary, and sets duration=Duration.zero',
+      (tester) async {
+        SecondaryAnalyticsSection.chartDataBuildCount = 0;
+        final pulse = ValueNotifier<int>(0);
+        addTearDown(pulse.dispose);
+
+        const ownerPerms = UserPermissionsSummary(
+          userId: 10,
+          role: 'Owner',
+          isOwner: true,
+        );
+        const points = [
+          RevenueTrendPointDto(label: 'Oct', revenue: 280000),
+          RevenueTrendPointDto(label: 'Nov', revenue: 310000),
+          RevenueTrendPointDto(label: 'Dec', revenue: 342000),
+        ];
+
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              permissionsProvider.overrideWith((_) async => ownerPerms),
+            ],
+            child: MaterialApp(
+              theme: AppTheme.lightTheme(),
+              home: Scaffold(
+                body: SingleChildScrollView(
+                  child: ValueListenableBuilder<int>(
+                    valueListenable: pulse,
+                    builder: (_, count, _) => Column(
+                      children: [
+                        Text('Pulse $count'),
+                        const SecondaryAnalyticsSection(
+                          revenueTrendsResult: DashboardSectionResult.loaded(
+                            points,
+                          ),
+                          occupancyResult: DashboardSectionResult.idle(),
+                          guestResult: DashboardSectionResult.idle(),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+
+        await tester.pumpAndSettle();
+        expect(SecondaryAnalyticsSection.chartDataBuildCount, 1);
+        expect(
+          find.byKey(const Key('revenue_trends_chart_repaint_boundary')),
+          findsOneWidget,
+        );
+        final chart = tester.widget<LineChart>(find.byType(LineChart));
+        expect(chart.duration, Duration.zero);
+
+        // 15 unrelated parent rebuilds -> 0 extra LineChartData allocations!
+        for (int i = 1; i <= 15; i++) {
+          pulse.value = i;
+          await tester.pump();
+        }
+        expect(SecondaryAnalyticsSection.chartDataBuildCount, 1);
       },
     );
   });

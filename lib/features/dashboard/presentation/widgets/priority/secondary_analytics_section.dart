@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/cupertino.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -24,6 +25,11 @@ class SecondaryAnalyticsSection extends StatelessWidget {
   final VoidCallback? onRetryRevenue;
   final VoidCallback? onRetryOccupancy;
   final VoidCallback? onRetryGuest;
+
+  /// Counts how many times [LineChartData] is constructed across rebuilds
+  /// (used by `P1-5` tests to verify memoization avoids recomputation).
+  @visibleForTesting
+  static int chartDataBuildCount = 0;
 
   const SecondaryAnalyticsSection({
     super.key,
@@ -164,15 +170,52 @@ class _RevenueTrendsChartCard extends StatefulWidget {
 class _RevenueTrendsChartCardState extends State<_RevenueTrendsChartCard> {
   int? _lastTouchedIndex;
 
+  // P1-5 memoized chart state: only rebuilt when `points` or theme tokens change.
+  List<RevenueTrendPointDto>? _cachedPoints;
+  Brightness? _cachedBrightness;
+  Color? _cachedBrandPrimary;
+  double _cachedTotalRevenue = 0.0;
+  LineChartData? _cachedChartData;
+
+  void _ensureMemoizedData({
+    required List<RevenueTrendPointDto> points,
+    required DesignColorTokens c,
+    required DesignTypography t,
+  }) {
+    if (_cachedChartData != null &&
+        _cachedBrightness == c.brightness &&
+        _cachedBrandPrimary == c.brandPrimary &&
+        listEquals(_cachedPoints, points)) {
+      return;
+    }
+
+    _cachedPoints = List<RevenueTrendPointDto>.unmodifiable(points);
+    _cachedBrightness = c.brightness;
+    _cachedBrandPrimary = c.brandPrimary;
+    _cachedTotalRevenue = points.fold<double>(
+      0.0,
+      (sum, p) => sum + p.revenue,
+    );
+
+    if (points.isEmpty) {
+      _cachedChartData = null;
+      return;
+    }
+
+    SecondaryAnalyticsSection.chartDataBuildCount++;
+    _cachedChartData = _buildLineChartData(
+      points: _cachedPoints!,
+      c: c,
+      t: t,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final c = context.designColors;
     final t = context.designText;
     final points = widget.points;
-    final totalPeriodRevenue = points.fold<double>(
-      0.0,
-      (sum, p) => sum + p.revenue,
-    );
+    _ensureMemoizedData(points: points, c: c, t: t);
 
     return AppCard(
       padding: const EdgeInsets.all(18),
@@ -218,7 +261,7 @@ class _RevenueTrendsChartCardState extends State<_RevenueTrendsChartCard> {
               ),
               if (points.isNotEmpty)
                 Text(
-                  CurrencyFormatter.compact(totalPeriodRevenue),
+                  CurrencyFormatter.compact(_cachedTotalRevenue),
                   style: t.moneyBody.copyWith(
                     fontSize: 16,
                     fontWeight: FontWeight.w800,
@@ -252,14 +295,20 @@ class _RevenueTrendsChartCardState extends State<_RevenueTrendsChartCard> {
           else
             SizedBox(
               height: 185,
-              child: _buildLineChart(points: points, c: c, t: t),
+              child: RepaintBoundary(
+                key: const Key('revenue_trends_chart_repaint_boundary'),
+                child: LineChart(
+                  _cachedChartData!,
+                  duration: Duration.zero,
+                ),
+              ),
             ),
         ],
       ),
     );
   }
 
-  Widget _buildLineChart({
+  LineChartData _buildLineChartData({
     required List<RevenueTrendPointDto> points,
     required DesignColorTokens c,
     required DesignTypography t,
@@ -275,134 +324,132 @@ class _RevenueTrendsChartCardState extends State<_RevenueTrendsChartCard> {
     );
     final maxY = maxVal <= 0 ? 100.0 : maxVal * 1.22;
 
-    return LineChart(
-      LineChartData(
-        minX: 0,
-        maxX: math.max(1, points.length - 1).toDouble(),
-        minY: 0,
-        maxY: maxY,
-        gridData: FlGridData(
-          show: true,
-          drawVerticalLine: false,
-          horizontalInterval: maxY / 3,
-          getDrawingHorizontalLine: (_) =>
-              FlLine(color: c.divider, strokeWidth: 0.7),
+    return LineChartData(
+      minX: 0,
+      maxX: math.max(1, points.length - 1).toDouble(),
+      minY: 0,
+      maxY: maxY,
+      gridData: FlGridData(
+        show: true,
+        drawVerticalLine: false,
+        horizontalInterval: maxY / 3,
+        getDrawingHorizontalLine: (_) =>
+            FlLine(color: c.divider, strokeWidth: 0.7),
+      ),
+      borderData: FlBorderData(show: false),
+      titlesData: FlTitlesData(
+        topTitles: const AxisTitles(
+          sideTitles: SideTitles(showTitles: false),
         ),
-        borderData: FlBorderData(show: false),
-        titlesData: FlTitlesData(
-          topTitles: const AxisTitles(
-            sideTitles: SideTitles(showTitles: false),
-          ),
-          rightTitles: const AxisTitles(
-            sideTitles: SideTitles(showTitles: false),
-          ),
-          leftTitles: AxisTitles(
-            sideTitles: SideTitles(
-              showTitles: true,
-              reservedSize: 44,
-              interval: maxY / 3,
-              getTitlesWidget: (value, meta) {
-                if (value == 0) return const SizedBox.shrink();
-                return Text(
-                  CurrencyFormatter.compact(value),
-                  style: t.caption.copyWith(
-                    fontSize: 10,
-                    color: c.textSecondary,
-                  ).tabular,
-                );
-              },
-            ),
-          ),
-          bottomTitles: AxisTitles(
-            sideTitles: SideTitles(
-              showTitles: true,
-              reservedSize: 24,
-              interval: 1,
-              getTitlesWidget: (value, meta) {
-                final idx = value.round();
-                if (idx < 0 || idx >= points.length) {
-                  return const SizedBox.shrink();
-                }
-                final label = points[idx].label;
-                return Padding(
-                  padding: const EdgeInsets.only(top: 6),
-                  child: Text(
-                    label.length > 5 ? label.substring(0, 5) : label,
-                    style: t.caption.copyWith(
-                      fontSize: 10.5,
-                      fontWeight: FontWeight.w600,
-                      color: c.textSecondary,
-                    ),
-                  ),
-                );
-              },
-            ),
-          ),
+        rightTitles: const AxisTitles(
+          sideTitles: SideTitles(showTitles: false),
         ),
-        lineTouchData: LineTouchData(
-          handleBuiltInTouches: true,
-          touchCallback: (event, response) {
-            final spotIndex = response?.lineBarSpots?.firstOrNull?.spotIndex;
-            if (spotIndex != null && spotIndex != _lastTouchedIndex) {
-              _lastTouchedIndex = spotIndex;
-              HapticFeedback.selectionClick();
-            } else if (spotIndex == null) {
-              _lastTouchedIndex = null;
-            }
-          },
-          touchTooltipData: LineTouchTooltipData(
-            getTooltipColor: (_) =>
-                c.isDark ? c.surfaceElevated : c.surfaceInverse,
-            tooltipBorderRadius: DesignRadii.chipBorderRadius,
-            getTooltipItems: (touchedSpots) {
-              return touchedSpots.map((spot) {
-                final idx = spot.spotIndex;
-                final pt = (idx >= 0 && idx < points.length)
-                    ? points[idx]
-                    : null;
-                final header = pt?.label ?? '';
-                return LineTooltipItem(
-                  '$header\n${CurrencyFormatter.compact(spot.y)}',
-                  t.caption.copyWith(
-                    color: c.isDark ? c.textPrimary : c.textInverse,
-                    fontWeight: FontWeight.w700,
-                  ).tabular,
-                );
-              }).toList();
+        leftTitles: AxisTitles(
+          sideTitles: SideTitles(
+            showTitles: true,
+            reservedSize: 44,
+            interval: maxY / 3,
+            getTitlesWidget: (value, meta) {
+              if (value == 0) return const SizedBox.shrink();
+              return Text(
+                CurrencyFormatter.compact(value),
+                style: t.caption.copyWith(
+                  fontSize: 10,
+                  color: c.textSecondary,
+                ).tabular,
+              );
             },
           ),
         ),
-        lineBarsData: [
-          LineChartBarData(
-            spots: spots,
-            isCurved: true,
-            curveSmoothness: 0.32,
-            color: c.brandPrimary,
-            barWidth: 2.8,
-            isStrokeCapRound: true,
-            dotData: FlDotData(
-              show: points.length <= 8,
-              getDotPainter: (spot, pct, bar, index) => FlDotCirclePainter(
-                radius: 3.5,
-                color: c.brandPrimary,
-                strokeWidth: 2,
-                strokeColor: c.surface,
-              ),
-            ),
-            belowBarData: BarAreaData(
-              show: true,
-              gradient: LinearGradient(
-                begin: Alignment.topCenter,
-                end: Alignment.bottomCenter,
-                colors: [
-                  c.brandPrimary.withValues(alpha: c.isDark ? 0.30 : 0.22),
-                  c.brandPrimary.withValues(alpha: 0.0),
-                ],
-              ),
+        bottomTitles: AxisTitles(
+          sideTitles: SideTitles(
+            showTitles: true,
+            reservedSize: 24,
+            interval: 1,
+            getTitlesWidget: (value, meta) {
+              final idx = value.round();
+              if (idx < 0 || idx >= points.length) {
+                return const SizedBox.shrink();
+              }
+              final label = points[idx].label;
+              return Padding(
+                padding: const EdgeInsets.only(top: 6),
+                child: Text(
+                  label.length > 5 ? label.substring(0, 5) : label,
+                  style: t.caption.copyWith(
+                    fontSize: 10.5,
+                    fontWeight: FontWeight.w600,
+                    color: c.textSecondary,
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
+      ),
+      lineTouchData: LineTouchData(
+        handleBuiltInTouches: true,
+        touchCallback: (event, response) {
+          final spotIndex = response?.lineBarSpots?.firstOrNull?.spotIndex;
+          if (spotIndex != null && spotIndex != _lastTouchedIndex) {
+            _lastTouchedIndex = spotIndex;
+            HapticFeedback.selectionClick();
+          } else if (spotIndex == null) {
+            _lastTouchedIndex = null;
+          }
+        },
+        touchTooltipData: LineTouchTooltipData(
+          getTooltipColor: (_) =>
+              c.isDark ? c.surfaceElevated : c.surfaceInverse,
+          tooltipBorderRadius: DesignRadii.chipBorderRadius,
+          getTooltipItems: (touchedSpots) {
+            return touchedSpots.map((spot) {
+              final idx = spot.spotIndex;
+              final pt = (idx >= 0 && idx < points.length)
+                  ? points[idx]
+                  : null;
+              final header = pt?.label ?? '';
+              return LineTooltipItem(
+                '$header\n${CurrencyFormatter.compact(spot.y)}',
+                t.caption.copyWith(
+                  color: c.isDark ? c.textPrimary : c.textInverse,
+                  fontWeight: FontWeight.w700,
+                ).tabular,
+              );
+            }).toList();
+          },
+        ),
+      ),
+      lineBarsData: [
+        LineChartBarData(
+          spots: spots,
+          isCurved: true,
+          curveSmoothness: 0.32,
+          color: c.brandPrimary,
+          barWidth: 2.8,
+          isStrokeCapRound: true,
+          dotData: FlDotData(
+            show: points.length <= 8,
+            getDotPainter: (spot, pct, bar, index) => FlDotCirclePainter(
+              radius: 3.5,
+              color: c.brandPrimary,
+              strokeWidth: 2,
+              strokeColor: c.surface,
             ),
           ),
-        ],
-      ),
+          belowBarData: BarAreaData(
+            show: true,
+            gradient: LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [
+                c.brandPrimary.withValues(alpha: c.isDark ? 0.30 : 0.22),
+                c.brandPrimary.withValues(alpha: 0.0),
+              ],
+            ),
+          ),
+        ),
+      ],
     );
   }
 }
